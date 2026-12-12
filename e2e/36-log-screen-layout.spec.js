@@ -30,9 +30,9 @@ test("the Log screen fits a phone: wallet tiles, one date control, save in reach
   await page.getByPlaceholder("Add a note…").fill("swiggy dinner");
 
   // Pay from: every tile, Untracked included, sits inside the screen.
-  const tiles = page.getByRole("radiogroup", { name: "Pay from" }).getByRole("button");
+  const tiles = page.getByRole("radiogroup", { name: "Pay from" }).locator("button");
   const n = await tiles.count();
-  expect(n).toBeGreaterThanOrEqual(2);
+  expect(n).toBeGreaterThanOrEqual(3);
   for (let i = 0; i < n; i++) {
     const b = await tiles.nth(i).boundingBox();
     expect(b.x).toBeGreaterThanOrEqual(0);
