@@ -2625,35 +2625,14 @@ export default function Nomad() {
     if (allDates.length === 0) return;
     const last = allDates[allDates.length - 1];
     const diff = Math.floor((new Date(today) - new Date(last)) / 86400000);
-    if (diff >= 3) { showT(`No transactions in ${diff} days — stay on track!`, "info"); localStorage.setItem(lastKey, today); }
+    // Opening the app shows no toasts — what it has to say on entry goes to
+    // the notification centre (bell, top right) and nowhere else.
+    if (diff >= 3) { sNotifs(pushNotifications([{ id: `no-log-${today}`, kind: "info", title: `No transactions in ${diff} days`, body: "Log what you've spent to keep your balances right.", meta: { go: "add" } }])); localStorage.setItem(lastKey, today); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
 
-  // Pending splits reminder — throttled to once per day per device
-  useEffect(() => {
-    if (!loaded) return;
-    const lastKey = "nomad-last-splits-nudge";
-    const today = localDateKey();
-    if (localStorage.getItem(lastKey) === today) return;
-    const pending = sp.filter(s => !s.settled);
-    if (!pending.length) return;
-    const owe = pending.filter(s => s.direction === "owe");
-    const owed = pending.filter(s => s.direction === "owed");
-    const oweTotal = owe.reduce((t, s) => {
-      const paid = stl.filter(x => x.splitId === s.id).reduce((u, x) => u + settlementNetAmount(x), 0);
-      return t + Math.max(0, s.amount - paid);
-    }, 0);
-    const owedTotal = owed.reduce((t, s) => {
-      const paid = stl.filter(x => x.splitId === s.id).reduce((u, x) => u + settlementNetAmount(x), 0);
-      return t + Math.max(0, s.amount - paid);
-    }, 0);
-    let shown = false;
-    if (owedTotal > 0.005) { showT(`${owed.length} pending — others owe you ${fmt(owedTotal)}`, "info"); shown = true; }
-    if (oweTotal > 0.005) { showT(`${owe.length} pending — you owe ${fmt(oweTotal)}`, "info"); shown = true; }
-    if (shown) localStorage.setItem(lastKey, today);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
-
+  // (The once-a-day "N pending IOUs" entry toast is gone: the notification
+  // centre already lists every outstanding IOU per person via buildReminders.)
 
   useEffect(() => subscribePendingSync(sPendingSync), []);
 
@@ -2706,7 +2685,7 @@ export default function Nomad() {
   }), []);
 
   useEffect(() => {
-    const handler = () => showT("Supabase project is paused — visit supabase.com/dashboard to unpause it", "error");
+    const handler = () => sNotifs(pushNotifications([{ id: `db-paused-${localDateKey()}`, kind: "sync", title: "Supabase project is paused", body: "Visit supabase.com/dashboard to unpause it.", meta: { go: "sync" } }]));
     window.addEventListener("nomad-db-paused", handler);
     return () => window.removeEventListener("nomad-db-paused", handler);
   }, []);
@@ -2729,7 +2708,7 @@ export default function Nomad() {
         }
         if (seen === row.last_sent_at) return;
         const age = Date.now() - new Date(row.last_sent_at).getTime();
-        if (age < 86400000) showT(`Report emailed to ${row.email}`, "success");
+        if (age < 86400000) sNotifs(pushNotifications([{ id: `report-${row.last_sent_at}`, kind: "info", title: `Report emailed to ${row.email}`, body: "Your scheduled report went out." }]));
         localStorage.setItem(seenKey, row.last_sent_at);
       }).catch(() => { });
   }, [loaded]);
@@ -2758,14 +2737,8 @@ export default function Nomad() {
     // Durable copy FIRST — the toast is a 4-second glance, the notification
     // centre is where you go back to read what you missed. Ids are day-scoped
     // so today's nudge can't stack on remount but tomorrow's still lands.
+    // No toast: on entry these live only in the notification centre.
     sNotifs(pushNotifications(reminders.map(r => notifFromReminder(r, todayStr))));
-    reminders.forEach((r, i) => {
-      setTimeout(() => {
-        const id = Date.now() + Math.random();
-        sToasts(prev => [...prev, { id, msg: r.msg, type: r.type }]);
-        setTimeout(() => sToasts(prev => prev.filter(t => t.id !== id)), 4000);
-      }, i * 700);
-    });
     // Mirror the reminders to the notification shade + ntfy as ONE coalesced
     // digest. A per-reminder fan-out flooded the shade with N separate entries
     // on the first open of the day; a single digest (fixed tag, so re-fires
@@ -3084,6 +3057,7 @@ export default function Nomad() {
     if (go === "recurring") { sTab("dashboard"); return; }
     if (go === "budget") { sTab("settings"); sBudgetSettingsOpen(true); return; }
     if (go === "sync") { sTab("settings"); return; }
+    if (go === "add") { sAddSeg("log"); sTab("add"); return; }
   };
   const [streakNudgeGone, sStreakNudgeGone] = useState(() => { try { return localStorage.getItem("nomad-streak-nudge") === localDateKey(); } catch { return false; } });
   const streakInfo = useMemo(() => computeStreak({
@@ -3429,7 +3403,7 @@ export default function Nomad() {
     if (!m || m <= streakStore.lastCelebrated) return;
     sStreakStore(s => saveStreakStore({ ...s, lastCelebrated: m }));
     dance();
-    showT(`${m}-day trail — milestone reached!`, "success");
+    sNotifs(pushNotifications([{ id: `streak-${m}-${localDateKey()}`, kind: "streak", title: `${m}-day trail — milestone reached!`, body: "Keep logging every day to keep it going." }]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streakInfo.milestoneToday]);
   const toSB = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k] ?? null]));
