@@ -68,11 +68,14 @@ and the per-surface copies were removed).
 │  ───────────────────────────────────────  │
 │  With                       👥 Just you ›│
 │  ───────────────────────────────────────  │
+│  Split bill            🧾 By category ›│  items per category (sheet)
+│  ───────────────────────────────────────  │
 │  Fixed cost                        (  o) │  switch
 │  Rent, bills, recharge                   │
 ├──────────────────────────────────────────┤
 │  Receipt       [Camera] [Photos] [File]  │  attachment row
 │  [img ✕] [img ✕]                         │  thumbnails once added
+│  2 of 5 attached       [Read receipt]    │  reads a PDF / e-receipt
 │                                          │
 │  ┌────────────────────────────────────┐  │
 │  │        Add Expense · ₹300          │  │  pinned
@@ -200,3 +203,33 @@ through `addE`, so all of them teach the model.
   lock, correction, ask → Other.
 * e2e `17-people-search.spec.js`: the friend picker in the With sheet.
 * e2e `35-tag-a-person.spec.js`: lent, they paid, delete cascade.
+
+## Split bill by category, and the receipt reader
+
+Both came back after the AI removal, rebuilt to run entirely on the phone.
+
+**Split bill** (the row between With and Fixed cost, expense only, hidden for
+"They paid") opens a sheet of items: a name, an amount and a category per item.
+An item's category comes from its name through `decideCategory` (shown with a
+lightning mark), or is picked by hand. Whatever the items don't cover (tax,
+delivery, anything not listed) saves as one "Rest of the bill" row in the form's
+own category, so the rows always add up to the amount. Items that add up to more
+than the amount are refused, at the sheet and again at save. Saving writes one
+expense per row, sharing one `groupId`, so History shows them as one "Split
+purchase" card and deleting it takes them all; the receipt goes on the first row.
+People tagged in With get their IOUs against the same `groupId`. The arithmetic
+is `splitBillRows` in `src/receiptScan.js` (largest-remainder in paisa, FX
+converted to INR before splitting).
+
+**Read receipt** (under the receipt thumbnails) reads the text of an attached
+PDF or e-receipt with pdfjs and `parseReceiptText` fills the amount (the grand
+total, else the largest amount), the note (the merchant) when empty, the date
+(never a future one), and the items, which open in the Split bill sheet to be
+checked. Nothing is sent anywhere. A photo can't be read yet: the form says so
+and changes nothing, rather than guessing. Reading photos needs an on-device
+text reader, which is a new dependency and a CSP change, and waits on the
+owner's yes.
+
+Guarded by `src/__tests__/receiptScan.test.js` and
+`e2e/37-split-bill-and-receipt-reader.spec.js` (which also saves
+`log-split-bill.png` and `log-receipt-read.png` to `e2e-screens/`).

@@ -31,6 +31,7 @@ import { parseAmount, parseVoiceTx, parseBankCsv, parseUpiStatement, htmlStateme
 import { rankPeople, hasExactPerson, highlightParts, peopleFromSplits, sameName } from "./peopleSearch";
 import { matchesQuery, isAmountQuery, matchesMulti } from "./txSearch";
 import { extractPdfText, looksLikeText } from "./pdfText";
+import { parseReceiptText, splitBillRows, itemsTotal } from "./receiptScan";
 import { buildLedger, reconcile, statementClosingBalance, loadImportedRefs, saveImportedRefs } from "./bankReconcile";
 import { useLockBodyScroll } from "./scrollLock";
 import { fetchAllRows } from "./sbPaging";
@@ -1127,8 +1128,42 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
   const [fxExpanded, setFxExpanded] = useState(false), [fxSearch, setFxSearch] = useState("");
   const receiptPickerRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
+  // ── SPLIT BILL: one bill, several categories. Each item is its own expense
+  // row (sharing a groupId, so History shows ONE card with the bill's total);
+  // whatever the items don't cover — tax, delivery, things you didn't list —
+  // saves as "Rest of the bill" in the form's category. An item's category is
+  // derived from its name like the note's is, until you pick one (catId).
+  const [billItems, sBillItems] = useState([]), [itemCatFor, sItemCatFor] = useState(null), [scanning, sScanning] = useState(false);
+  const newItem = (name = "", amount = "") => ({ id: uid(), name, amount: amount === "" ? "" : String(amount), catId: null });
+  const itemAuto = it => { const d = it.name.trim() ? decideCategory({ note: it.name, categories: cats, model: catModel, rules: autoRules, walletId: wid, amount: 0 }) : null; return d && d.status === "auto" ? d.categoryId : null; };
+  const itemCat = it => it.catId || itemAuto(it);
+  const liveItems = billItems.filter(it => { const n = parseAmount(String(it.amount)); return Number.isFinite(n) && n > 0; });
   // Reset per-type toggles when switching transaction type.
-  useEffect(() => { sFixed(false); sUntracked(false); sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null); }, [type]);
+  useEffect(() => { sFixed(false); sUntracked(false); sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null); sBillItems([]); sItemCatFor(null); }, [type]);
+  // READ A RECEIPT — on the device, no AI and no network. A PDF / e-receipt
+  // carries its text, which pdfjs extracts; parseReceiptText then finds the
+  // merchant, date, total and the item rows by layout. A photo has no text to
+  // extract, so it is refused with a pointer to the PDF instead of guessing.
+  const scanReceipt = async (files) => {
+    if (scanning || !files?.length) return;
+    sScanning(true);
+    try {
+      const pdfs = files.filter(f => f.type === "application/pdf");
+      const photos = files.length - pdfs.length;
+      let text = "";
+      for (const f of pdfs) { const t = await extractPdfText(f, { maxPages: 6 }); if (looksLikeText(t)) text += (text ? "\n" : "") + t; }
+      if (!text) { showT(photos && !pdfs.length ? "Photos can't be read on this phone yet. Attach the PDF or e-receipt and tap Read receipt." : "Couldn't find any text in that file. It may be a scan; enter the amount yourself.", "error"); return; }
+      const r = parseReceiptText(text, { today: localDateKey() });
+      const filled = [];
+      if (r.total) { sAmt(String(r.total)); setFxCur("INR"); filled.push(fmt(r.total)); }
+      if (r.merchant && !note.trim()) { sNote(r.merchant); filled.push(r.merchant); }
+      if (r.date && r.date !== date) { sDate(r.date); filled.push(r.date); }
+      if (r.items.length >= 2) { sBillItems(r.items.map(it => newItem(it.name, it.amount))); sSheet("items"); filled.push(`${r.items.length} items`); }
+      showT(filled.length ? `Read: ${filled.join(" · ")}. Check it before saving.` : "Couldn't find an amount on that receipt.", filled.length ? "success" : "error");
+    } finally {
+      sScanning(false);
+    }
+  };
   // `live` drops a response that lands after the currency or date changed.
   // Switching USD → EUR quickly let the slower USD reply arrive last, and the
   // EUR amount was then converted at the USD rate.
@@ -1153,6 +1188,10 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       showT(fxFetching ? "Still fetching the exchange rate — try again in a second" : "Couldn't get the exchange rate — check your connection or switch to INR", "error");
       return;
     }
+    // A split bill has to fit inside the amount before anything is uploaded or written.
+    const splitting = type === "expense" && liveItems.length > 0 && !(withMode === "theyPaid" && withSel.length);
+    const plan = splitting ? splitBillRows({ items: liveItems.map(it => ({ name: it.name || "Item", amount: it.amount, categoryId: itemCat(it) || "other" })), total: a, inrTotal: (fxCur.trim().toUpperCase() !== "INR" && fxRate > 0) ? roundMoney(a * fxRate) : a, restCategoryId: resolveSave({ mode: catMode, categoryId: catId, autoCategoryId: lockOver.current }).categoryId }) : null;
+    if (plan && !plan.ok) { showT(`The items add up to ${fmt(plan.over)} more than the amount. Fix an item or the amount.`, "error"); sSheet("items"); return; }
     setSubmitting(true);
     try {
       // Upload receipts only at submit time — fixes premature Cloudinary uploads
@@ -1182,7 +1221,9 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       if (type === "expense") {
         // Nobody chose (ask / empty) → Other, learned as nothing. You chose
         // over a category the form had filled in → a correction.
-        const save = resolveSave({ mode: catMode, categoryId: catId, autoCategoryId: lockOver.current });
+        const save0 = resolveSave({ mode: catMode, categoryId: catId, autoCategoryId: lockOver.current });
+        // One item that covers the whole bill is just that item's category.
+        const save = plan && plan.rows.length === 1 ? { categoryId: plan.rows[0].categoryId, wrongCategoryId: null } : save0;
         const people = withSel;
         const catName = cats.find(c => c.id === save.categoryId)?.name;
         const mkIou = (name, amount, direction, gid, fallback) => ({ id: uid(), name, amount, direction, settled: false, eventId: null, groupId: gid, note: note.trim() || (save.categoryId !== "other" && catName) || fallback, categoryId: save.categoryId, date, createdAt: new Date().toISOString() });
@@ -1191,6 +1232,33 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
           // no expense yet — just what you owe. Settling it later is the cash
           // out, and the settlement carries this category into your spending.
           onAddSplits([mkIou(people[0], inrAmt, "owe", null, "Paid for you")]);
+        } else if (plan && plan.rows.length > 1) {
+          // SPLIT BILL — one expense per item, all sharing one groupId, so
+          // History shows the bill as one card and deleting the bill's IOUs
+          // follows the same groupId link a tagged expense uses. Each row
+          // chains its balance on the one before (balanceDelta), and the
+          // receipt goes on the first row only (a local copy is a data URL —
+          // storing it five times would eat the storage quota).
+          const gid = uid();
+          const base = note.trim();
+          let balanceDelta = 0, n = 0;
+          for (let i = 0; i < plan.rows.length; i++) {
+            const r = plan.rows[i];
+            const src = r.rest ? null : liveItems[i]; // splitBillRows keeps the items in order, rest last
+            const auto = src ? itemAuto(src) : null;
+            const rowNote = [base, r.name].filter(Boolean).join(" · ");
+            const ok = oE({ id: uid(), amount: r.amount, categoryId: r.categoryId, date, note: fixed ? markFixedNote(rowNote) : rowNote, walletId: untracked ? UNTRACKED_WALLET : wid, recurring: fixed || undefined, groupId: gid, ...(i === 0 && rUrl ? { receipt_url: rUrl } : {}) }, { balanceDelta, silent: true, wrongCategoryId: src?.catId && auto && auto !== src.catId ? auto : (r.rest ? save.wrongCategoryId : null) }) !== false;
+            if (!ok) { if (n === 0) txOk = false; break; }
+            n++; balanceDelta = roundMoney(balanceDelta - r.amount);
+          }
+          if (txOk && n < plan.rows.length) showT(`Saved ${n} of ${plan.rows.length} items. The rest didn't fit the wallet's limits.`, "error");
+          else if (txOk) showT(`Bill saved as ${n} items · ${fmt(inrAmt)}`, "success");
+          if (txOk && people.length) {
+            const billTotal = roundMoney(plan.rows.slice(0, n).reduce((t, r) => t + r.amount, 0));
+            const fallbackName = base || "Split bill";
+            if (withMode === "lent") { const parts = distributeAmount(billTotal, people.length); onAddSplits(people.map((nm, i) => ({ ...mkIou(nm, parts[i], "owed", gid, "Lent"), note: fallbackName }))); }
+            else { const sh = distributeAmount(billTotal, people.length + 1); onAddSplits(people.map((nm, i) => ({ ...mkIou(nm, sh[i + 1], "owed", gid, "Split"), note: fallbackName }))); }
+          }
         } else {
           const txId = uid();
           const linked = people.length > 0;
@@ -1238,7 +1306,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       sAmt("0");
       sNote("");
       sFixed(false); sUntracked(false);
-      sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null);
+      sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null); sBillItems([]); sItemCatFor(null);
       try { sessionStorage.removeItem("nomad-add-draft"); } catch { /* ignore */ }
     } finally {
       setSubmitting(false);
@@ -1345,6 +1413,10 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       const selPill = { ...chipBase, paddingRight: 5, border: `1.5px solid ${alpha(SPL_A, 0.42)}`, background: alpha(SPL_A, 0.13), color: SPL, fontWeight: 800, cursor: "default" };
       const clip = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 };
       const missing = isExp ? missingKinds(cats) : [];
+      const billSum = itemsTotal(liveItems);
+      const billCats = new Set(liveItems.map(it => itemCat(it) || "other"));
+      const billSummary = liveItems.length ? `${liveItems.length} item${liveItems.length === 1 ? "" : "s"} · ${billCats.size} categor${billCats.size === 1 ? "y" : "ies"}` : null;
+      const billRest = roundMoney((Number.isFinite(parseAmount(amt)) ? parseAmount(amt) : 0) - billSum);
 
       return <>
         {/* AMOUNT + NOTE + CATEGORY — one card, top to bottom in the order you type */}
@@ -1398,6 +1470,14 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
             </span>
             <CaretRight size={14} weight="bold" color="var(--muted)" />
           </button></>}
+          {isExp && !theyPaid && <>{hair}<button onClick={() => { if (!billItems.length) sBillItems([newItem(), newItem()]); sSheet("items"); }} style={{ ...rowS, width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}>
+            <span style={{ ...rowLbl, width: "auto" }}>Split bill</span>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 7 }}>
+              <Receipt size={16} weight={liveItems.length ? "fill" : "regular"} color={liveItems.length ? tc : "var(--muted)"} style={{ flexShrink: 0 }} />
+              <span style={{ ...clip, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: liveItems.length ? 800 : 600, color: liveItems.length ? tc : "var(--muted)" }}>{billSummary || "By category"}</span>
+            </span>
+            <CaretRight size={14} weight="bold" color="var(--muted)" />
+          </button></>}
           {isExp && !theyPaid && <>{hair}<button onClick={() => sFixed(f => !f)} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={{ ...rowS, width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}>
             <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}><span style={{ fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Fixed cost</span><span style={{ fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)" }}>Rent, bills, recharge</span></span>
             <span aria-hidden="true" style={{ width: 42, height: 26, borderRadius: 13, background: fixed ? "var(--acc2)" : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s" }}><span style={{ position: "absolute", top: 3, left: fixed ? 19 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", transition: "left .15s" }} /></span>
@@ -1405,7 +1485,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
         </div>
 
         {/* RECEIPT — always here, with or without Cloudinary (a local copy is kept without it) */}
-        {!theyPaid && <div style={{ ...card, marginBottom: 14, overflow: "hidden" }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} /></div>}
+        {!theyPaid && <div style={{ ...card, marginBottom: 14, overflow: "hidden" }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} onScan={isExp ? scanReceipt : null} scanning={scanning} accent={tc} /></div>}
         {/* SAVE — stays in reach above the tab bar */}
         <div style={{ position: "sticky", bottom: "calc(88px + env(safe-area-inset-bottom, 0px))", zIndex: 5 }}>
           <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(theyPaid ? SPL_A : tc, 0.6) : theyPaid ? SPL : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(theyPaid ? SPL_A : tc, 0.4)}` }}>
@@ -1451,6 +1531,46 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
           {q && matches.length === 0 && <div style={{ marginTop: 8, fontSize: 11.5, fontFamily: "var(--font-b)", color: "var(--muted)" }}>No one you've split with matches “{q}” — add them as someone new.</div>}
           {previewLine && <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 12, background: alpha(SPL_A, 0.08), fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 700, color: inrAmt > 0 ? SPL : "var(--muted)", lineHeight: 1.5 }}>{previewLine}</div>}
         </BottomSheet>}
+
+        {/* SPLIT BILL SHEET — one bill across categories: item, amount, category per row; the rest of the bill keeps the form's category */}
+        {sheet === "items" && (() => {
+          const restCat = catOf(resolveSave({ mode: catMode, categoryId: catId, autoCategoryId: lockOver.current }).categoryId) || catOf("other");
+          const setItem = (id, patch) => sBillItems(p => p.map(it => it.id === id ? { ...it, ...patch } : it));
+          const close = () => { sItemCatFor(null); sBillItems(p => p.filter(it => it.name.trim() || String(it.amount).trim())); if (!(parseAmount(amt) > 0) && billSum > 0) sAmt(String(billSum)); sSheet(null); };
+          const amtN = Number.isFinite(parseAmount(amt)) ? parseAmount(amt) : 0;
+          const over = amtN > 0 && billRest < 0;
+          const picking = itemCatFor ? billItems.find(it => it.id === itemCatFor) : null;
+          const fieldS = { height: 40, borderRadius: 11, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 14, fontFamily: "var(--font-b)", outline: "none", padding: "0 11px", minWidth: 0, boxSizing: "border-box" };
+          const stat = (lbl, val, col) => <div style={{ flex: 1, minWidth: 0, textAlign: "center" }}><div style={{ fontSize: 10, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--muted)", letterSpacing: ".6px", textTransform: "uppercase" }}>{lbl}</div><div style={{ fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, color: col || "var(--text)", marginTop: 2 }}>{val}</div></div>;
+          return <BottomSheet title={picking ? `Category for ${picking.name.trim() || "this item"}` : "Split bill by category"} onClose={picking ? () => sItemCatFor(null) : close} footer={picking ? null : <button onClick={close} style={{ width: "100%", padding: "13px", border: "none", borderRadius: 14, background: tc, color: "#fff", fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>Done</button>}>
+            {picking ? <>
+              <button onClick={() => sItemCatFor(null)} style={{ display: "inline-flex", alignItems: "center", gap: 4, border: "none", background: "none", padding: "0 0 12px", color: tc, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 800, cursor: "pointer" }}><CaretLeft size={13} weight="bold" />Back to items</button>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{catList.map(c => { const on = itemCat(picking) === c.id; return <button key={c.id} aria-pressed={on} onClick={() => { setItem(picking.id, { catId: c.id }); sItemCatFor(null); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 70, padding: "8px 6px", borderRadius: 14, border: `1.5px solid ${on ? c.color : "var(--border)"}`, background: on ? alpha(c.color, 0.12) : "var(--bg)", cursor: "pointer" }}><DI2 id={c.id} accent={c.neon || c.color} size={18} /><span style={{ fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: on ? 800 : 600, color: on ? c.color : "var(--ts)", textAlign: "center", lineHeight: 1.2 }}>{c.name}</span></button>; })}</div>
+            </> : <>
+              <div style={{ display: "flex", alignItems: "center", padding: "10px 6px", borderRadius: 14, background: "var(--bg)", border: "1px solid var(--border)", marginBottom: 12 }}>
+                {stat("Bill", amtN > 0 ? fmt(amtN) : "—")}
+                <div style={{ width: 1, alignSelf: "stretch", background: "var(--border)" }} />
+                {stat("Items", fmt(billSum))}
+                <div style={{ width: 1, alignSelf: "stretch", background: "var(--border)" }} />
+                {stat(over ? "Over by" : "Rest", amtN > 0 ? fmt(Math.abs(billRest)) : "—", over ? "var(--danger)" : undefined)}
+              </div>
+              {billItems.map((it, n) => { const cid = itemCat(it); const c = cid ? catOf(cid) : null; const isAuto = !it.catId && !!cid; return <div key={it.id} style={{ padding: "10px 0", borderTop: n ? "1px solid var(--border)" : "none" }}>
+                <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                  <input value={it.name} onChange={e => setItem(it.id, { name: e.target.value })} placeholder={`Item ${n + 1}`} aria-label={`Item ${n + 1} name`} autoComplete="off" style={{ ...fieldS, flex: 1 }} />
+                  <div style={{ position: "relative", width: 96, flexShrink: 0 }}><span style={{ position: "absolute", left: 10, top: 11, fontSize: 13, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 700 }}>{curSym || fxCur}</span><input value={it.amount} onChange={e => setItem(it.id, { amount: e.target.value })} placeholder="0" inputMode="decimal" aria-label={`Item ${n + 1} amount`} style={{ ...fieldS, width: "100%", paddingLeft: curSym ? 24 : 40, textAlign: "right", fontFamily: "var(--font-h)", fontWeight: 700 }} /></div>
+                  <button onClick={() => sBillItems(p => p.filter(x => x.id !== it.id))} aria-label={`Remove item ${n + 1}`} style={{ width: 28, height: 28, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: "var(--border)", color: "var(--ts)", cursor: "pointer", padding: 0 }}><IconX size={13} stroke={3} /></button>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 7 }}>
+                  <button onClick={() => sItemCatFor(it.id)} aria-label={`Item ${n + 1} category: ${c?.name || "none"}. Change`} style={{ ...pill(!!c, c?.color || tc), height: 28, fontSize: 11.5, padding: "0 10px", ...(c ? {} : { borderStyle: "dashed" }) }}>{isAuto && <Lightning size={11} weight="fill" />}{c && <DI2 id={c.id} accent={c.neon || c.color} size={13} />}{c?.name || "Choose category"}<CaretDown size={10} weight="bold" /></button>
+                  {!c && it.name.trim() && <span style={{ fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-b)" }}>or it saves as {restCat?.name || "Other"}</span>}
+                </div>
+              </div>; })}
+              <button onClick={() => sBillItems(p => [...p, newItem()])} style={{ width: "100%", height: 42, marginTop: 6, borderRadius: 12, border: `1.5px dashed ${alpha(tc, 0.5)}`, background: alpha(tc, 0.05), color: tc, fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}><IconPlus size={14} stroke={3} />Add item</button>
+              <div style={{ marginTop: 12, fontSize: 11.5, lineHeight: 1.5, color: over ? "var(--danger)" : "var(--muted)", fontFamily: "var(--font-b)" }}>{over ? `The items come to ${fmt(-billRest)} more than the bill. Lower an item or the amount.` : amtN > 0 && billRest > 0 ? <>The other {fmt(billRest)} (tax, delivery, anything not listed) saves as <b style={{ color: restCat?.color || "var(--text)" }}>{restCat?.name || "Other"}</b>.</> : amtN > 0 ? "The items cover the whole bill." : "No amount yet. Done sets it to the items' total."}</div>
+              {billItems.length > 0 && <button onClick={() => { sBillItems([]); sItemCatFor(null); sSheet(null); }} style={{ marginTop: 10, border: "none", background: "none", padding: 0, color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer", textDecoration: "underline" }}>Don't split this bill</button>}
+            </>}
+          </BottomSheet>;
+        })()}
       </>;
     })()}
     {type === "recurring" && <>{/* A recurring row is a bill OR an income. Switching also swaps the category list (expense categories vs income sources) and the default, since an income has no "Rent / PG". */}<div style={{ display: "flex", gap: 6, marginBottom: 14 }}>{[["expense", "Bill"], ["income", "Income"]].map(([k, lbl]) => { const on = rKind === k; const col = k === "income" ? "var(--pos)" : "var(--acc2)"; return <button key={k} onClick={() => { sRK(k); sRC(k === "income" ? (isrc[0]?.id || "") : "rent"); if (k === "income" && isUpiLite(aw.find(w => w.id === rWal) || {})) sRW(aw.find(w => !isUpiLite(w))?.id || "bank"); }} style={{ flex: 1, padding: "8px", borderRadius: 10, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 700, cursor: "pointer", border: `1.5px solid ${on ? col : "var(--border)"}`, background: on ? tint(col, "18") : "var(--card)", color: on ? col : "var(--muted)" }}>{lbl}</button>; })}</div><label style={ls}>Name</label><input value={rName} onChange={e => sRN(e.target.value)} placeholder="e.g. Netflix, Rent…" style={{ ...is, marginBottom: 12 }} /><label style={ls}>Amount ({CUR})</label><input type="number" value={rAmt} onChange={e => sRA(e.target.value)} placeholder="0" style={{ ...is, fontSize: 24, fontWeight: 700, fontFamily: "var(--font-h)", textAlign: "center", padding: "14px", color: "var(--acc2)", borderColor: "var(--acc2)", marginBottom: 16 }} /><div style={{ height: 1, background: "var(--border)", margin: "4px 0 16px" }} /><div style={{ fontFamily: "var(--font-h)", fontSize: 10, color: "var(--muted)", letterSpacing: "1.5px", fontWeight: 700, marginBottom: 14 }}>{rKind === "income" ? "SOURCE" : "CATEGORY"}</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>{(rKind === "income" ? isrc : (rCats || RC)).map(c => <button key={c.id} onClick={() => sRC(c.id)} style={{ padding: "6px 12px", borderRadius: 8, fontSize: 12, fontFamily: "var(--font-b)", border: `1.5px solid ${rCat === c.id ? c.color : "var(--border)"}`, background: rCat === c.id ? tint(c.color, "18") : "var(--card)", color: rCat === c.id ? c.color : "var(--ts)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}><DI2 id={c.id} accent={c.neon || c.color} size={13} />{c.name}</button>)}</div>
