@@ -24,7 +24,8 @@ import {
   UPI_LITE_MAX_BALANCE, UPI_LITE_DAILY_SPEND, UPI_LITE_MONTHLY_SPEND, exceedsUpiLiteBalance, defaultSettleWalletId, resolveRecCategory, suggestAddDefaults, settlementNetAmount, settlementsCash, cashMatchesExpectation, isSuspiciousExcess, settleWritesIncoming, formatMoney, defaultImportWalletId, pendingIouNet, eventExpenseKeys, eventExpenseIous, catWindowLabel, catCompareWindow, catCompareLabel, categorySpend, spendChange, draftAutoPick, isRecIncome, walletDeltas, overdrawnBy, distributeByWeights, splitWeights, splitIssue, computeBudgets, normalizeBudgetCfg, budgetPeriodLabel, BUDGET_PERIODS, untrackedGroupDebts, goalProgress, balanceTrail, runwayInfo, expenseIouPlan, sameIouPlan,
 } from "./financeUtils";
 import { monotonePathD, smoothSeries, UNTRACKED_WALLET, isOffWallet } from "./financeUtils";
-import { CAT_MODEL_VERSION, CONFIDENT_ENOUGH, emptyModel, learn as learnCat, predict as predictCat, buildFromHistory, seedFromRules, modelSize } from "./categoryModel";
+import { decideCategory, resolveSave, missingKinds } from "./autoCategory";
+import { CAT_MODEL_VERSION, emptyModel, learn as learnCat, buildFromHistory, seedFromRules, modelSize } from "./categoryModel";
 import { withAlpha, tint } from "./tint";
 import { parseAmount, parseVoiceTx, parseBankCsv, parseUpiStatement, htmlStatementToText } from "./txParsers";
 import { rankPeople, hasExactPerson, highlightParts, peopleFromSplits, sameName } from "./peopleSearch";
@@ -236,6 +237,15 @@ function DI2({ id, accent: A, size: sz = 18 }) {
     case "health": return <svg {...p}><rect x="4" y="8" width="16" height="13" rx="2"{...l} /><path d="M8 2h8v6H8z"{...d} /><line x1="10" y1="14.5" x2="14" y2="14.5"{...l} /><line x1="12" y1="12.5" x2="12" y2="16.5"{...l} /></svg>;
     case "coffee": return <svg {...p}><path d="M17 8h1a4 4 0 0 1 0 8h-1"{...d} /><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"{...l} /><line x1="6" y1="2" x2="6" y2="5"{...l} opacity="0.6" /><line x1="10" y1="2" x2="10" y2="5"{...l} opacity="0.6" /><line x1="14" y1="2" x2="14" y2="5"{...l} opacity="0.6" /></svg>;
     case "personal": return <svg {...p}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"{...l} /><circle cx="12" cy="7" r="4"{...l} /></svg>;
+    case "groceries": return <svg {...p}><path d="M5 7h14l-1.5 11a2 2 0 0 1-2 1.7H8.5a2 2 0 0 1-2-1.7Z"{...l} /><path d="M9 7V5a3 3 0 0 1 6 0v2"{...d} /></svg>;
+    case "fuel": return <svg {...p}><rect x="4" y="3" width="10" height="18" rx="2"{...l} /><line x1="6.5" y1="8" x2="11.5" y2="8"{...d} /><path d="M14 9h2a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V8l-3-3"{...l} /></svg>;
+    case "travel": return <svg {...p}><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"{...l} /></svg>;
+    case "home": return <svg {...p}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"{...l} /></svg>;
+    case "finance": return <svg {...p}><rect x="2" y="6" width="20" height="12" rx="2"{...l} /><circle cx="12" cy="12" r="2.5"{...d} /><line x1="6" y1="12" x2="6.01" y2="12"{...l} /><line x1="18" y1="12" x2="18.01" y2="12"{...l} /></svg>;
+    case "subscriptions": return <svg {...p}><path d="M21 12a9 9 0 1 1-3-6.7L21 8"{...l} /><polyline points="21 3 21 8 16 8"{...l} /><polygon points="10 9 15 12 10 15 10 9"{...d} /></svg>;
+    case "shopping": return <svg {...p}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"{...l} /><line x1="3" y1="6" x2="21" y2="6"{...d} /><path d="M16 10a4 4 0 0 1-8 0"{...l} /></svg>;
+    case "fitness": return <svg {...p}><path d="M6.5 6.5v11M17.5 6.5v11"{...l} /><path d="M3.5 9v6M20.5 9v6"{...d} /><line x1="6.5" y1="12" x2="17.5" y2="12"{...l} /></svg>;
+    case "education": return <svg {...p}><path d="M22 10 12 5 2 10l10 5 10-5Z"{...l} /><path d="M6 12v5c3 2.5 9 2.5 12 0v-5"{...d} /></svg>;
     case "upi_lite": return <svg {...p}><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"{...l} /></svg>;
     case "bank": return <svg {...p}><path d="M3 21h18"{...l} /><path d="M3 10h18"{...l} /><path d="M12 2L2 10h20L12 2z"{...l} /><rect x="5" y="10" width="3" height="8"{...d} /><rect x="10.5" y="10" width="3" height="8"{...d} /><rect x="16" y="10" width="3" height="8"{...d} /></svg>;
     case "cash": return <svg {...p}><rect x="2" y="4" width="20" height="16" rx="2"{...l} /><circle cx="12" cy="12" r="4"{...d} /><circle cx="12" cy="12" r="1.5" fill={N} stroke="none" opacity="0.7" /></svg>;
@@ -1031,60 +1041,75 @@ function VoiceAdd({ onParsed, accent = "var(--neg)", compact = false }) {
   return <div style={{ marginBottom: 14 }}><button onClick={listening ? stop : start} style={{ width: "100%", padding: "10px 14px", border: `1.5px dashed ${listening ? "var(--neg)" : accent}`, borderRadius: 10, background: listening ? "#E07A5F12" : "var(--card)", color: listening ? "var(--neg)" : accent, fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}><Microphone size={14} weight={listening ? "fill" : "regular"} />{listening ? "Listening… tap to stop" : "Voice add — say e.g. \"300 coffee bank\""}</button>{error && <div style={{ fontSize: 11, color: "var(--neg)", marginTop: 4, fontFamily: "var(--font-h)" }}>{error}</div>}</div>;
 }
 
-function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, onAddExpense: oE, onAddIncome: oI, onAddTransfer: oT, onAddRec: oR, onError: showT = () => {}, autoRules = [], catModel = null, wallets: aw = WALLETS, cloudinaryEnabled = false, splitPeople = [], onAddSplits = () => {}, defaults = {} }) {
+// A standard bottom sheet (iOS / Material "modal bottom sheet"): grabber,
+// title and a Done button in the header, its own scroll area, and an optional
+// pinned footer. Tapping the dimmed backdrop or pressing Escape closes it.
+function BottomSheet({ title, onClose, children, footer, label }) {
+  useLockBodyScroll();
+  useEffect(() => { const k = e => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  return <div role="dialog" aria-modal="true" aria-label={label || title} onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 210, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+    <div style={{ background: "var(--card)", borderRadius: "22px 22px 0 0", width: "100%", maxWidth: 430, maxHeight: "86vh", display: "flex", flexDirection: "column", paddingBottom: "env(safe-area-inset-bottom, 0px)", boxShadow: "0 -8px 30px rgba(0,0,0,0.12)", textAlign: "left" }}>
+      <div style={{ padding: "8px 18px 6px", flexShrink: 0 }}>
+        <div style={{ width: 36, height: 4, borderRadius: 2, background: "var(--border)", margin: "0 auto 10px" }} />
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <div style={{ fontFamily: "var(--font-h)", fontSize: 16, fontWeight: 800, color: "var(--text)" }}>{title}</div>
+          {!footer && <button onClick={onClose} style={{ border: "none", background: "transparent", color: "var(--acc)", fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, cursor: "pointer", padding: "6px 2px" }}>Done</button>}
+        </div>
+      </div>
+      <div style={{ overflowY: "auto", padding: "6px 18px 16px", flex: 1, minHeight: 0 }}>{children}</div>
+      {footer && <div style={{ padding: "10px 18px 14px", borderTop: "1px solid var(--border)", flexShrink: 0 }}>{footer}</div>}
+    </div>
+  </div>;
+}
+
+function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, onAddExpense: oE, onAddIncome: oI, onAddTransfer: oT, onAddRec: oR, onError: showT = () => {}, autoRules = [], catModel = null, wallets: aw = WALLETS, cloudinaryEnabled = false, splitPeople = [], onAddSplits = () => {}, onAddCategory = () => {}, defaults = {} }) {
   const _AD = (() => { try { return JSON.parse(sessionStorage.getItem("nomad-add-draft") || "{}"); } catch { return {}; } })();
-  const [type, sType] = useState(_AD.type || "expense"), [amt, sAmt] = useState(_AD.amt || "0"), [catId, sCat] = useState(_AD.catId || defaults.categoryId || cats[0]?.id || ""), [srcId, sSrc] = useState(isrc[0]?.id || ""), [wid, sW] = useState(_AD.wid || defaults.walletId || "bank"), [iwid, sIW] = useState("bank"), [tFrom, sTF] = useState("bank"), [tTo, sTT] = useState("upi_lite"), [date, sDate] = useState(_AD.date || localDateKey()), [note, sNote] = useState(_AD.note || ""), [fixed, sFixed] = useState(false), [untracked, sUntracked] = useState(false);
-  // Smart defaults can land AFTER mount (history loads async, so a cold start
-  // straight onto the Add tab computes them from an empty list). Adopt a late
-  // suggestion only while the field still holds the auto-picked value — the
-  // moment the user (or a draft/chip/voice parse) changes it, hands off for good.
-  // `autoSel` tracks the value each field was AUTO-given, so a later suggestion
-  // may replace it while a value you chose yourself is never touched. A null
-  // means "handed off — the user owns this field now".
-  //
-  // The draft has to carry that flag, and this is where autocategorization was
-  // dying. The restored draft was read as "the user picked this category",
-  // because the only signal available was that `_AD.catId` existed — but the
-  // draft effect below writes on EVERY render, so a catId lands in
-  // sessionStorage the instant the Add tab first paints, untouched. Leave the
-  // tab and come back (AddPage is conditionally rendered, so that is a remount)
-  // and autocategorize was switched off for the rest of the session: type
-  // "zomato", nothing happens, no way to tell why. The flag is now persisted
-  // beside the value, so only a real pick hands off. Older drafts, which have
-  // no flag, keep the old conservative reading.
-  const autoSel = useRef({
-    cat: draftAutoPick(_AD.aCat, _AD.catId, defaults.categoryId || cats[0]?.id || ""),
-    wid: draftAutoPick(_AD.aWid, _AD.wid, defaults.walletId || "bank"),
-  });
-  // What the learned model last filled in, and why. `filledCat` is the correction
-  // signal: if the category you SAVE differs from what we put there, that is you
-  // disagreeing, and it is worth far more than an ordinary example.
-  const [autoCat, sAutoCat] = useState(null);
-  const filledCat = useRef(null);
-  const catIdSet = useMemo(() => new Set(cats.map(c => c.id)), [cats]);
-  // Fill the category ONLY while the field still holds an auto-picked value —
-  // the same handoff rule the smart defaults follow. The old rule matcher called
-  // sCat() unconditionally, so typing a note stomped a category you had just
-  // chosen by hand.
-  const fillCat = (cid, meta) => {
-    const a = autoSel.current;
-    if (!cid || a.cat === null || catId !== a.cat) return false;
-    a.cat = cid; filledCat.current = cid; sCat(cid); sAutoCat(meta || null);
-    return true;
-  };
+  const [type, sType] = useState(_AD.type || "expense"), [amt, sAmt] = useState(_AD.amt || "0"), [srcId, sSrc] = useState(isrc[0]?.id || ""), [wid, sW] = useState(_AD.wid || defaults.walletId || "bank"), [iwid, sIW] = useState("bank"), [tFrom, sTF] = useState("bank"), [tTo, sTT] = useState("upi_lite"), [date, sDate] = useState(_AD.date || localDateKey()), [note, sNote] = useState(_AD.note || ""), [fixed, sFixed] = useState(false), [untracked, sUntracked] = useState(false);
+  // Smart wallet default: history loads async, so a late suggestion is adopted
+  // only while the wallet still holds the value it was AUTO-given. The draft
+  // carries that flag (`aWid`) so a remount can tell an untouched default from
+  // a real pick — see draftAutoPick.
+  const autoSel = useRef({ wid: draftAutoPick(_AD.aWid, _AD.wid, defaults.walletId || "bank") });
   useEffect(() => {
     const a = autoSel.current;
-    if (a.cat !== null && defaults.categoryId && catId === a.cat && defaults.categoryId !== catId) { a.cat = defaults.categoryId; sCat(defaults.categoryId); }
     if (a.wid !== null && defaults.walletId && wid === a.wid && defaults.walletId !== wid) { a.wid = defaults.walletId; sW(defaults.walletId); }
-  }, [defaults.categoryId, defaults.walletId, catId, wid]);
+  }, [defaults.walletId, wid]);
 
-  // "Split with friends": selected friend names + the new-name input. Friends'
-  // equal shares become "owed" IOUs alongside the expense at submit time.
-  // splitNew doubles as the SEARCH query over splitPeople and the new-name draft
-  // — one field, so typing "a" narrows the people you've split with before
-  // instead of only ever offering to create someone new. splitAll expands the
-  // suggestion list past its first page.
-  const [splitOn, sSplitOn] = useState(false), [splitSel, sSplitSel] = useState([]), [splitNew, sSplitNew] = useState(""), [splitAll, sSplitAll] = useState(false);
+  // ── CATEGORY: a small state machine, derived, never stored as "the pick" ──
+  // (docs/log-screen-design.md has the full rules and edge cases.)
+  //   locked — YOU chose it (sheet, a suggestion chip, or voice). Typing never
+  //            changes it. Saving teaches the model; if it replaced a category
+  //            the form had filled in, that is a correction.
+  //   auto   — the note decided it (your rule → what you've filed before → the
+  //            built-in dictionary). Shown with the word that decided it.
+  //   ask    — there is a note but no confident answer: the form asks, with
+  //            its best guesses as one-tap chips. Skip it and it saves as
+  //            Other, which teaches the model nothing.
+  //   empty  — no note yet. Nothing is pre-picked: the next step is the note.
+  // The category is DERIVED from the note on every render, so it can never be
+  // stale, and a remount (leaving the tab) cannot switch it off — the bug the
+  // old setState-based fill had.
+  const [catLock, sCatLock] = useState(typeof _AD.catLock === "string" && cats.some(c => c.id === _AD.catLock) ? _AD.catLock : null);
+  const lockOver = useRef(typeof _AD.lockOver === "string" ? _AD.lockOver : null);
+  const amtNum = parseAmount(amt);
+  const decision = useMemo(() => type !== "expense" ? null : decideCategory({ note, categories: cats, model: catModel, rules: autoRules, walletId: wid, amount: Number.isFinite(amtNum) ? amtNum : 0, recent: defaults.categoryId ? [defaults.categoryId] : [] }), [type, note, cats, catModel, autoRules, wid, amtNum, defaults.categoryId]);
+  // Two letters into a word is not a question yet — "zo" asking "Which
+  // category?" before "zomato" is finished would flicker on every keystroke.
+  const catMode = catLock ? "locked" : !decision ? "empty" : (decision.status === "ask" && note.trim().length < 3) ? "empty" : decision.status;
+  const catId = catLock || (catMode === "auto" ? decision.categoryId : null);
+  const lockCat = id => { if (!id) return; if (!catLock) lockOver.current = catMode === "auto" ? decision.categoryId : null; sCatLock(id); };
+  const unlockCat = () => { lockOver.current = null; sCatLock(null); };
+
+  // ── WITH: tag people on an expense. One field for every way money moves
+  // between you and someone else, so an IOU never needs a second trip to the
+  // IOU tab:
+  //   split    — you paid, shared equally with them (they owe their shares)
+  //   lent     — you paid for them / sent them money (they owe all of it)
+  //   theyPaid — they paid for you (you owe them; nothing leaves your wallets)
+  // withQ doubles as the search over people you've had IOUs with and as the
+  // new-name draft; withAll pages the suggestions.
+  const [withMode, sWithMode] = useState("split"), [withSel, sWithSel] = useState([]), [withQ, sWithQ] = useState(""), [withAll, sWithAll] = useState(false);
+  const [sheet, sSheet] = useState(null);
   const [rKind, sRK] = useState("expense"), [rName, sRN] = useState(""), [rAmt, sRA] = useState(""), [rCat, sRC] = useState("rent"), [rWal, sRW] = useState("bank"), [rFreq, sRF] = useState("monthly"), [rDay, sRD] = useState(new Date().getDate()), [rInt, sRI] = useState(30), [rStart, sRS] = useState(localDateKey()), [rOther, sRO] = useState(""), [rYM, sRYM] = useState(1), [rYD, sRYD] = useState(1);
   // Any wallet can be removed now, built-ins included, so a remembered or
   // hardcoded pick ("bank", "upi_lite", a stale draft) may name one that is
@@ -1103,12 +1128,12 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
   const receiptPickerRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   // Reset per-type toggles when switching transaction type.
-  useEffect(() => { sFixed(false); sUntracked(false); sSplitOn(false); sSplitSel([]); sSplitNew(""); sSplitAll(false); }, [type]);
+  useEffect(() => { sFixed(false); sUntracked(false); sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null); }, [type]);
   // `live` drops a response that lands after the currency or date changed.
   // Switching USD → EUR quickly let the slower USD reply arrive last, and the
   // EUR amount was then converted at the USD rate.
   useEffect(() => { const c = fxCur.trim().toUpperCase(); if (c.length !== 3 || c === "INR") { setFxRate(null); setFxDate(null); return; } let live = true; setFxFetching(true); getExchangeRate(c, date).then(r => { if (!live) return; setFxRate(r); setFxDate(getRateMeta(c, date)?.date || null); setFxFetching(false); }).catch(() => { if (!live) return; setFxRate(null); setFxDate(null); setFxFetching(false); }); return () => { live = false; }; }, [fxCur, date]);
-  useEffect(() => { try { sessionStorage.setItem("nomad-add-draft", JSON.stringify({ type, amt, catId, wid, date, note, aCat: autoSel.current.cat, aWid: autoSel.current.wid })); } catch { /* ignore storage errors */ } }, [type, amt, catId, wid, date, note]);
+  useEffect(() => { try { sessionStorage.setItem("nomad-add-draft", JSON.stringify({ type, amt, catLock, lockOver: lockOver.current, wid, date, note, aWid: autoSel.current.wid })); } catch { /* ignore storage errors */ } }, [type, amt, catLock, wid, date, note]);
   const tc = type === "expense" ? "#E07A5F" : type === "income" ? "#6BAA75" : type === "transfer" ? "#7B8CDE" : "#A78BFA";
   const submit = async () => {
     if (submitting) return;
@@ -1155,14 +1180,37 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       const inrAmt = isFX ? roundMoney(a * fxRate) : a;
       let txOk = true;
       if (type === "expense") {
-        const txId = uid();
-        if (isFX) saveCurrencyMeta(txId, fxCur, a, fxRate);
-        txOk = oE({ id: txId, amount: inrAmt, categoryId: catId, date, note: fixed ? markFixedNote(note) : note, walletId: untracked ? UNTRACKED_WALLET : wid, recurring: fixed || undefined, ...(rUrl ? { receipt_url: rUrl } : {}) }, { wrongCategoryId: filledCat.current && filledCat.current !== catId ? filledCat.current : null }) !== false;
-        if (txOk && splitOn && splitSel.length > 0) {
-          // Equal shares across you + friends; you keep shares[0] so any odd
-          // paise from rounding lands on you, never on a friend's IOU.
-          const shares = distributeAmount(inrAmt, splitSel.length + 1);
-          onAddSplits(splitSel.map((nm, i) => ({ id: uid(), name: nm, amount: shares[i + 1], direction: "owed", settled: false, eventId: null, groupId: null, note: note.trim() || cats.find(c => c.id === catId)?.name || "Split", categoryId: catId, date, createdAt: new Date().toISOString() })));
+        // Nobody chose (ask / empty) → Other, learned as nothing. You chose
+        // over a category the form had filled in → a correction.
+        const save = resolveSave({ mode: catMode, categoryId: catId, autoCategoryId: lockOver.current });
+        const people = withSel;
+        const catName = cats.find(c => c.id === save.categoryId)?.name;
+        const mkIou = (name, amount, direction, gid, fallback) => ({ id: uid(), name, amount, direction, settled: false, eventId: null, groupId: gid, note: note.trim() || (save.categoryId !== "other" && catName) || fallback, categoryId: save.categoryId, date, createdAt: new Date().toISOString() });
+        if (withMode === "theyPaid" && people.length) {
+          // Someone else paid for you. No money left your wallets, so there is
+          // no expense yet — just what you owe. Settling it later is the cash
+          // out, and the settlement carries this category into your spending.
+          onAddSplits([mkIou(people[0], inrAmt, "owe", null, "Paid for you")]);
+        } else {
+          const txId = uid();
+          const linked = people.length > 0;
+          if (isFX) saveCurrencyMeta(txId, fxCur, a, fxRate);
+          const baseNote = note.trim() ? note : (linked && withMode === "lent" ? `Lent to ${people.join(", ")}` : note);
+          // A tagged expense OWNS its IOUs through groupId (= its own id), the
+          // same link event expenses use, so deleting it removes them, Undo
+          // restores them, and the IOU's amount stays tied to the expense.
+          txOk = oE({ id: txId, amount: inrAmt, categoryId: save.categoryId, date, note: fixed ? markFixedNote(baseNote) : baseNote, walletId: untracked ? UNTRACKED_WALLET : wid, recurring: fixed || undefined, ...(linked ? { groupId: txId } : {}), ...(rUrl ? { receipt_url: rUrl } : {}) }, { wrongCategoryId: save.wrongCategoryId }) !== false;
+          if (txOk && linked) {
+            if (withMode === "lent") {
+              const parts = distributeAmount(inrAmt, people.length);
+              onAddSplits(people.map((nm, i) => mkIou(nm, parts[i], "owed", txId, "Lent")));
+            } else {
+              // Equal shares across you + them; you keep shares[0] so any odd
+              // paise from rounding lands on you, never on a friend's IOU.
+              const shares = distributeAmount(inrAmt, people.length + 1);
+              onAddSplits(people.map((nm, i) => mkIou(nm, shares[i + 1], "owed", txId, "Split")));
+            }
+          }
         }
       } else if (type === "income") {
         const txId = uid();
@@ -1182,16 +1230,15 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
         // What is local to the form is the CORRECTION — it rides along with the
         // write above as `wrongCategoryId`.
         //
-        // Re-arm auto-fill for the NEXT entry: catId survives a save, so without
-        // this a single manual pick would switch auto-categorization off for the
-        // rest of the session.
-        filledCat.current = null; autoSel.current.cat = catId; sAutoCat(null);
+        // A lock is for ONE entry: the next one starts back in auto, so one
+        // manual pick never switches auto-categorization off for the session.
+        sCatLock(null); lockOver.current = null;
       }
       receiptPickerRef.current?.clear();
       sAmt("0");
       sNote("");
       sFixed(false); sUntracked(false);
-      sSplitOn(false); sSplitSel([]); sSplitNew(""); sSplitAll(false);
+      sWithMode("split"); sWithSel([]); sWithQ(""); sWithAll(false); sSheet(null);
       try { sessionStorage.removeItem("nomad-add-draft"); } catch { /* ignore */ }
     } finally {
       setSubmitting(false);
@@ -1200,9 +1247,9 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
   const submitRec = () => { const a = roundMoney(rAmt); if (!rName.trim() || !a || a <= 0) return; if (rKind === "expense" && rCat === "other_rec" && !rOther.trim()) return; if (rKind === "income" && !rCat) { showT("Pick an income source", "error"); return; } if (!rStart) { showT("Pick a start date", "error"); return; } if (rFreq === "custom" && (!rInt || Number(rInt) <= 0)) { showT("Custom interval must be at least 1 day", "error"); return; } if (rFreq === "monthly" && (!rDay || Number(rDay) < 1 || Number(rDay) > 31)) { showT("Day of month must be between 1 and 31", "error"); return; } if (rFreq === "yearly" && (!rYM || !rYD || Number(rYM) < 1 || Number(rYM) > 12 || Number(rYD) < 1 || Number(rYD) > 31)) { showT("Pick a valid month and day", "error"); return; } const recRecord = { id: uid(), type: rKind, name: rName.trim(), amount: a, categoryId: rCat, categoryName: rKind === "expense" && rCat === "other_rec" ? rOther.trim() : null, walletId: rWal, frequency: rFreq, dayOfMonth: rFreq === "monthly" ? Number(rDay) : null, intervalDays: rFreq === "custom" ? Number(rInt) : null, yearMonth: rFreq === "yearly" ? Number(rYM) : null, yearDay: rFreq === "yearly" ? Number(rYD) : null, startDate: rStart, active: true, lastPaidDate: null, lastSkippedDate: null }; oR(recRecord); const todayK = localDateKey(); const due = getRecurringDueDate(recRecord, todayK); let dueMsg = "saved"; if (due) { dueMsg = due <= todayK ? (rKind === "income" ? "expected now — see Home" : "due now — see Home") : "next due " + new Date(due + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" }); } showT(`${recRecord.name} added · ${dueMsg}`, "success"); sRN(""); sRA(""); sRO("") };
   const WB = ({ wallets, sel, onSel }) => <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>{wallets.map(w => <button key={w.id} onClick={() => { hapticSelection(); onSel(w.id); }} style={{ flex: 1, padding: "10px 6px", borderRadius: 10, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, border: `2px solid ${sel === w.id ? w.color : "var(--border)"}`, background: sel === w.id ? tint(w.color, "15") : "var(--card)", cursor: "pointer" }}><div style={{ display: "flex", alignItems: "center", gap: 4 }}><DI2 id={w.id} accent={w.neon || w.color} size={12} /><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: sel === w.id ? 700 : 500, color: sel === w.id ? w.color : "var(--muted)" }}>{w.name}</span></div>{w.desc && <span style={{ fontSize: 8, color: sel === w.id ? w.color : "var(--muted)", fontFamily: "var(--font-b)", opacity: 0.7, lineHeight: 1 }}>{w.desc}</span>}</button>)}</div>;
   return <div style={{ padding: "0 0 20px" }}>
-    {(() => { const SI = { expense: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></svg>, income: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>, transfer: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><line x1="3" y1="5" x2="21" y2="5" /><polyline points="7 23 3 19 7 15" /><line x1="21" y1="19" x2="3" y2="19" /></svg>, recurring: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg> }; return <div style={{ display: "flex", background: "var(--card)", borderRadius: 12, padding: 4, border: "1px solid var(--border)", marginBottom: 20, gap: 2 }}>{[{ id: "expense", label: "Expense" }, { id: "income", label: "Income" }, { id: "transfer", label: "Transfer" }, { id: "recurring", label: "Recurring" }].map(t => <button key={t.id} onClick={() => { hapticSelection(); sType(t.id); }} style={{ flex: 1, padding: "10px 4px", border: "none", borderRadius: 9, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, lineHeight: 1, background: type === t.id ? (t.id === "expense" ? "var(--neg)" : t.id === "income" ? "var(--pos)" : t.id === "transfer" ? "var(--acc)" : "var(--acc2)") : "transparent", color: type === t.id ? "#fff" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}>{SI[t.id]}{t.label}</button>)}</div>; })()}
+    {(() => { const SI = { expense: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></svg>, income: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>, transfer: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><line x1="3" y1="5" x2="21" y2="5" /><polyline points="7 23 3 19 7 15" /><line x1="21" y1="19" x2="3" y2="19" /></svg>, recurring: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg> }; return <div style={{ display: "flex", background: "var(--card)", borderRadius: 12, padding: 4, border: "1px solid var(--border)", marginBottom: 14, gap: 2 }}>{[{ id: "expense", label: "Expense" }, { id: "income", label: "Income" }, { id: "transfer", label: "Transfer" }, { id: "recurring", label: "Recurring" }].map(t => <button key={t.id} onClick={() => { hapticSelection(); sType(t.id); }} style={{ flex: 1, padding: "10px 4px", border: "none", borderRadius: 9, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, lineHeight: 1, background: type === t.id ? (t.id === "expense" ? "var(--neg)" : t.id === "income" ? "var(--pos)" : t.id === "transfer" ? "var(--acc)" : "var(--acc2)") : "transparent", color: type === t.id ? "#fff" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}>{SI[t.id]}{t.label}</button>)}</div>; })()}
     {type !== "recurring" && (() => {
-      const applyParsed = r => { if (r.amount) sAmt(String(r.amount)); if (r.note) sNote(r.note); if (r.walletId) { if (type === "expense") sW(r.walletId); else if (!isUpiLite(aw.find(w => w.id === r.walletId) || {})) sIW(r.walletId); } if (r.categoryId) { if (type === "expense") sCat(r.categoryId); else sSrc(r.categoryId); } };
+      const applyParsed = r => { if (r.amount) sAmt(String(r.amount)); if (r.note) sNote(r.note); if (r.walletId) { if (type === "expense") sW(r.walletId); else if (!isUpiLite(aw.find(w => w.id === r.walletId) || {})) sIW(r.walletId); } if (r.categoryId) { if (type === "expense") lockCat(r.categoryId); else sSrc(r.categoryId); } };
       const handleVoice = t => { const local = parseVoiceTx(t, { wallets: aw, categories: type === "expense" ? cats : isrc }); applyParsed(local); if (local.amount) showT(`Heard: ${fmt(local.amount)} ${local.note || ""}`, "info"); else showT("Couldn't catch an amount. Try \"300 coffee bank\"", "error"); };
       // Tint a colour. Hex goes down the rgba() path; ANYTHING ELSE (a CSS var,
       // an rgb()/hsl() string) goes through color-mix, because the hex parse
@@ -1225,147 +1272,189 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
         </>;
       }
 
-      // ===== EXPENSE / INCOME — redesigned layout =====
-      const isExp = type === "expense", isInc = type === "income";
+      // ===== EXPENSE / INCOME =====
+      // One screen, no long scroll (docs/log-screen-design.md). Order follows
+      // what you know first: how much → what it was (the note, which picks the
+      // category) → where it came from → when → who else. Everything optional
+      // is a one-line row or a small chip; anything with many choices opens a
+      // bottom sheet instead of laying every option out on the page.
+      const isExp = type === "expense";
+      const theyPaid = isExp && withMode === "theyPaid" && withSel.length > 0;
       const walletsList = isExp ? aw : aw.filter(w => !isUpiLite(w));
       const selW = isExp ? wid : iwid;
       const setSelW = isExp ? sW : sIW;
-      const selCatId = isExp ? catId : srcId;
-      const setSelCat = isExp ? (id => { sCat(id); sAutoCat(null); }) : sSrc;
-      const catList = isExp ? [...cats, ...(cats.find(c => c.id === "other") ? [] : [DC.find(c => c.id === "other")])].filter(Boolean) : isrc;
+      const catList = isExp ? [...cats, ...(cats.some(c => c.id === "other") ? [] : DC.filter(c => c.id === "other"))] : isrc;
+      const catOf = id => catList.find(c => c.id === id) || null;
+      const todayK = localDateKey(), ydayK = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return localDateKey(d); })();
+      const customDate = date !== todayK && date !== ydayK;
+      const SPL = "var(--acc)", SPL_A = "#7B8CDE";
+      const card = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 20, boxShadow: "0 1px 6px rgba(0,0,0,0.04)" };
+      const rowS = { display: "flex", alignItems: "center", gap: 10, minHeight: 52, padding: "8px 14px", boxSizing: "border-box" };
+      const rowLbl = { fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: "var(--text)", flexShrink: 0, width: 66, textAlign: "left" };
+      const hair = <div style={{ height: 1, background: "var(--border)", marginLeft: 14 }} />;
+      const pill = (on, col) => ({ height: 34, padding: "0 12px", borderRadius: 100, border: `1.5px solid ${on ? col : "var(--border)"}`, background: on ? alpha(col, 0.12) : "transparent", color: on ? col : "var(--ts)", fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: on ? 800 : 600, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer", flexShrink: 0, whiteSpace: "nowrap", boxSizing: "border-box" });
+      const catChip = c => <button key={c.id} onClick={() => lockCat(c.id)} style={{ ...pill(false, c.color), height: 32, padding: "0 11px 0 9px" }}><DI2 id={c.id} accent={c.neon || c.color} size={14} />{c.name}</button>;
+
+      // Category / source line, directly under the note it is derived from.
+      const catLine = (() => {
+        if (!isExp) { const c = catOf(srcId); return <button onClick={() => sSheet("cat")} style={{ ...pill(true, c?.color || tc), height: 32 }}>{c && <DI2 id={c.id} accent={c.neon || c.color} size={14} />}{c?.name || "Pick a source"}<CaretDown size={11} weight="bold" /></button>; }
+        if (catMode === "locked" || catMode === "auto") {
+          const c = catOf(catId);
+          return <>
+            <button onClick={() => sSheet("cat")} aria-label={`Category: ${c?.name || "Other"}. Change`} style={{ ...pill(true, c?.color || tc), height: 32 }}>{catMode === "auto" ? <Lightning size={12} weight="fill" /> : null}{c && <DI2 id={c.id} accent={c.neon || c.color} size={14} />}{c?.name || "Other"}<CaretDown size={11} weight="bold" /></button>
+            <span style={{ fontSize: 11.5, fontFamily: "var(--font-b)", color: "var(--muted)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, textAlign: "left" }}>{catMode === "locked" ? "you picked" : decision.why ? <>auto from “{decision.why}”</> : "auto"}</span>
+          </>;
+        }
+        if (catMode === "ask") {
+          const cands = (decision.candidates || []).map(catOf).filter(Boolean).slice(0, 3);
+          return <>
+            <span style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 800, color: "var(--text)" }}>Which category?</span>
+            {cands.map(catChip)}
+            <button onClick={() => sSheet("cat")} style={{ ...pill(false, tc), height: 32 }}>{cands.length ? "More" : "Choose"}</button>
+            <span style={{ flexBasis: "100%", fontSize: 10.5, fontFamily: "var(--font-b)", color: "var(--muted)", textAlign: "left" }}>Skip it and this saves as Other.</span>
+          </>;
+        }
+        return <>
+          <span style={{ fontSize: 11.5, fontFamily: "var(--font-b)", color: "var(--muted)", flex: 1, textAlign: "left" }}>The category is picked from your note.</span>
+          <button onClick={() => sSheet("cat")} style={{ ...pill(false, tc), height: 30 }}>Choose</button>
+        </>;
+      })();
+
+      // ── WITH summary + sheet logic
+      const q = withQ.trim();
+      const isSel = nm => withSel.some(p => sameName(p, nm));
+      // Adopt the canonical spelling of someone already known, so "rakesh"
+      // attaches to "Rakesh" instead of forking a second person.
+      const pick = raw => { const nm = String(raw || "").trim().slice(0, 40); sWithQ(""); if (!nm || isSel(nm)) return; const canon = splitPeople.find(x => sameName(x, nm)) || nm; sWithSel(p => withMode === "theyPaid" ? [canon] : [...p, canon]); };
+      const drop = nm => sWithSel(p => p.filter(x => !sameName(x, nm)));
+      const matches = rankPeople(q, splitPeople, { limit: 0, exclude: withSel });
+      const PAGE = 8;
+      const shown = withAll ? matches : matches.slice(0, PAGE);
+      const canCreate = q.length >= 2 && !hasExactPerson(q, splitPeople) && !isSel(q);
+      const top = matches[0]?.name || "";
+      const onEnter = () => { if (!q) return; pick(top && top.toLowerCase().startsWith(q.toLowerCase()) ? top : q); };
+      const heads = withSel.length + 1;
+      const shares = distributeAmount(inrAmt, heads);
+      const lentParts = withSel.length ? distributeAmount(inrAmt, withSel.length) : [];
+      const names = withSel.length <= 2 ? withSel.join(" & ") : `${withSel[0]} +${withSel.length - 1}`;
+      const withSummary = !withSel.length ? null : withMode === "split" ? `Split with ${names}${inrAmt > 0 ? ` · ${fmt(shares[1] ?? 0)} each` : ""}` : withMode === "lent" ? `Lent to ${names}` : `${withSel[0]} paid${inrAmt > 0 ? ` · you owe ${fmt(inrAmt)}` : ""}`;
+      const previewLine = !withSel.length ? null : inrAmt <= 0 ? "Enter the amount to see what each person owes." : withMode === "split" ? `${fmt(inrAmt)} ÷ ${heads} (you + ${withSel.length}) → each ${fmt(shares[1] ?? 0)} · ${withSel.length} IOU${withSel.length === 1 ? "" : "s"} on save` : withMode === "lent" ? (withSel.length === 1 ? `${withSel[0]} will owe you ${fmt(inrAmt)}` : `Each owes you ${fmt(lentParts[0])} · ${withSel.length} IOUs on save`) : `You'll owe ${withSel[0]} ${fmt(inrAmt)}. Nothing leaves your wallets now.`;
+      const MODES = [["split", "Split", "You paid. Shared equally, they owe their part."], ["lent", "I paid for them", "You paid or sent money. They owe all of it."], ["theyPaid", "They paid", "Someone paid for you. You owe them."]];
+      const chipBase = { padding: "7px 12px", borderRadius: 100, fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%", minWidth: 0 };
+      const selPill = { ...chipBase, paddingRight: 5, border: `1.5px solid ${alpha(SPL_A, 0.42)}`, background: alpha(SPL_A, 0.13), color: SPL, fontWeight: 800, cursor: "default" };
+      const clip = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 };
+      const missing = isExp ? missingKinds(cats) : [];
 
       return <>
-        {/* AMOUNT HERO */}
-        <div style={{ borderRadius: 24, padding: "16px 18px 18px", marginBottom: 14, background: `linear-gradient(165deg, ${alpha(tc, 0.13)}, ${alpha(tc, 0.04)})`, border: `1.5px solid ${alpha(tc, 0.28)}` }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-            <span style={microLabel(tc)}>{isExp ? "Expense amount" : "Income amount"}</span>
-            <button onClick={() => setFxExpanded(o => !o)} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 11px", borderRadius: 100, border: `1.5px solid ${isFXcur ? tc : "var(--border)"}`, background: isFXcur ? alpha(tc, 0.14) : "var(--card)", color: isFXcur ? tc : "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 12, letterSpacing: ".5px", cursor: "pointer" }}>{fxCur}<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ transform: fxExpanded ? "rotate(180deg)" : "none" }}><polyline points="6 9 12 15 18 9" /></svg></button>
+        {/* AMOUNT + NOTE + CATEGORY — one card, top to bottom in the order you type */}
+        <div style={{ borderRadius: 22, padding: "12px 16px 12px", marginBottom: 12, background: `linear-gradient(165deg, ${alpha(tc, 0.12)}, ${alpha(tc, 0.03)})`, border: `1.5px solid ${alpha(tc, 0.26)}`, textAlign: "left" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 2 }}>
+            <span style={microLabel(tc)}>{theyPaid ? "They paid" : isExp ? "Expense" : "Income"}</span>
+            <button onClick={() => setFxExpanded(o => !o)} aria-label={`Currency ${fxCur}`} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 10px", borderRadius: 100, border: `1.5px solid ${isFXcur ? tc : "var(--border)"}`, background: isFXcur ? alpha(tc, 0.14) : "var(--card)", color: isFXcur ? tc : "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 11.5, letterSpacing: ".5px", cursor: "pointer" }}>{fxCur}<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ transform: fxExpanded ? "rotate(180deg)" : "none" }}><polyline points="6 9 12 15 18 9" /></svg></button>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ flex: 1, display: "flex", alignItems: "center", minWidth: 0 }}>
-              <span style={{ fontSize: 34, lineHeight: 1, color: tc, fontFamily: "var(--font-h)", fontWeight: 800, marginRight: 4, opacity: 0.9 }}>{curSym}</span>
-              <input type="number" value={amt === "0" ? "" : amt} onChange={e => sAmt(e.target.value || "0")} placeholder="0" inputMode="decimal" autoFocus style={{ flex: 1, background: "transparent", border: "none", outline: "none", fontSize: 46, fontWeight: 800, fontFamily: "var(--font-h)", color: tc, minWidth: 0, width: "100%", letterSpacing: "-1px", padding: 0 }} />
+              <span style={{ fontSize: 32, lineHeight: 1, color: tc, fontFamily: "var(--font-h)", fontWeight: 800, marginRight: 4, opacity: 0.9 }}>{curSym}</span>
+              <input type="number" value={amt === "0" ? "" : amt} onChange={e => sAmt(e.target.value || "0")} placeholder="0" inputMode="decimal" aria-label="Amount" autoFocus style={{ flex: 1, background: "transparent", border: "none", outline: "none", fontSize: 42, fontWeight: 800, fontFamily: "var(--font-h)", color: tc, minWidth: 0, width: "100%", letterSpacing: "-1px", padding: 0 }} />
             </div>
             <VoiceAdd compact accent={tc} onParsed={handleVoice} />
           </div>
-          {isFXcur && <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ fontFamily: "var(--font-h)", fontSize: 10.5, color: "var(--muted)", fontWeight: 600 }}>1 {fxCur} = ₹{fxRate >= 10 ? fxRate.toFixed(2) : fxRate >= 1 ? fxRate.toFixed(3) : fxRate.toPrecision(3)}{fxDate ? ` · as of ${fxDate}` : ""}{fxDate && !isFresh(fxDate, date) ? " · may be out of date" : ""}</span>{parseAmount(amt) > 0 && <span style={{ fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, color: tc }}>≈ {fmt(inrAmt)}</span>}</div>}
-          {fxFetching && fxCur !== "INR" && <div style={{ marginTop: 6, fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 600 }}>Fetching rate…</div>}
+          {isFXcur && <div style={{ marginTop: 4, display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ fontFamily: "var(--font-h)", fontSize: 10.5, color: "var(--muted)", fontWeight: 600 }}>1 {fxCur} = ₹{fxRate >= 10 ? fxRate.toFixed(2) : fxRate >= 1 ? fxRate.toFixed(3) : fxRate.toPrecision(3)}{fxDate ? ` · as of ${fxDate}` : ""}{fxDate && !isFresh(fxDate, date) ? " · may be out of date" : ""}</span>{parseAmount(amt) > 0 && <span style={{ fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, color: tc }}>≈ {fmt(inrAmt)}</span>}</div>}
+          {fxFetching && fxCur !== "INR" && <div style={{ marginTop: 4, fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 600 }}>Fetching rate…</div>}
+          <div style={{ height: 1, background: alpha(tc, 0.22), margin: "8px 0 0" }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <IconPencil size={15} stroke={2} style={{ color: "var(--muted)", flexShrink: 0 }} />
+            <input value={note} onChange={e => sNote(e.target.value)} placeholder="Add a note…" aria-label="Note" enterKeyHint="done" autoComplete="off" style={{ flex: 1, minWidth: 0, height: 44, border: "none", outline: "none", background: "transparent", color: "var(--text)", fontSize: 15, fontFamily: "var(--font-b)", fontWeight: 600, padding: 0 }} />
+            {note && <button onClick={() => sNote("")} aria-label="Clear note" style={{ width: 22, height: 22, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: "var(--border)", color: "var(--ts)", cursor: "pointer", padding: 0 }}><IconX size={12} stroke={3} /></button>}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 7, minHeight: 32 }}>{catLine}</div>
         </div>
 
         {/* FX picker */}
-        {fxExpanded && <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 16, padding: 12, marginBottom: 14, boxShadow: "0 6px 20px rgba(0,0,0,0.06)" }}>
+        {fxExpanded && <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 16, padding: 12, marginBottom: 12, boxShadow: "0 6px 20px rgba(0,0,0,0.06)" }}>
           <input value={fxSearch} onChange={e => setFxSearch(e.target.value)} placeholder="Search currency or country…" autoFocus style={{ ...is, marginBottom: 10, padding: "9px 12px", fontSize: 13 }} />
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 200, overflowY: "auto" }}>{(fxSearch.trim() ? CURRENCIES.filter(c => { const q = fxSearch.trim().toLowerCase(); return c.toLowerCase().includes(q) || (CURRENCY_COUNTRIES[c] || "").toLowerCase().includes(q); }) : CURRENCIES).map(c => { const on = fxCur === c; return <button key={c} onClick={() => { hapticSelection(); setFxCur(c); setFxExpanded(false); setFxSearch(""); }} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "7px 11px", borderRadius: 12, border: `1.5px solid ${on ? tc : "var(--border)"}`, background: on ? alpha(tc, 0.14) : "var(--bg)", color: on ? tc : "var(--ts)", fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: on ? 800 : 600, cursor: "pointer" }}>{c}{CURRENCY_COUNTRIES[c] && <span style={{ fontSize: 8.5, opacity: 0.6, fontWeight: 500, maxWidth: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{CURRENCY_COUNTRIES[c]}</span>}</button>; })}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 200, overflowY: "auto" }}>{(fxSearch.trim() ? CURRENCIES.filter(c => { const qq = fxSearch.trim().toLowerCase(); return c.toLowerCase().includes(qq) || (CURRENCY_COUNTRIES[c] || "").toLowerCase().includes(qq); }) : CURRENCIES).map(c => { const on = fxCur === c; return <button key={c} onClick={() => { hapticSelection(); setFxCur(c); setFxExpanded(false); setFxSearch(""); }} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "7px 11px", borderRadius: 12, border: `1.5px solid ${on ? tc : "var(--border)"}`, background: on ? alpha(tc, 0.14) : "var(--bg)", color: on ? tc : "var(--ts)", fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: on ? 800 : 600, cursor: "pointer" }}>{c}{CURRENCY_COUNTRIES[c] && <span style={{ fontSize: 8.5, opacity: 0.6, fontWeight: 500, maxWidth: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{CURRENCY_COUNTRIES[c]}</span>}</button>; })}</div>
         </div>}
 
-        {/* UNIFIED DETAIL CARD */}
-        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 22, padding: "18px 18px 8px", boxShadow: "0 2px 10px rgba(0,0,0,0.04)", marginBottom: 14 }}>
-          {isExp && untracked ? <div style={{ fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 600, padding: "4px 2px 6px", lineHeight: 1.5 }}><span style={{ color: "var(--warn)", fontWeight: 800 }}>Untracked cash.</span> Counts as spending, but no wallet balance changes.</div> : <><div style={{ ...microLabel("var(--muted)"), marginBottom: 11 }}>{isExp ? "Pay from" : "Receive into"}</div>
-          <div style={{ display: "flex", gap: 8 }}>{walletsList.map(w => { const on = selW === w.id; return <button key={w.id} onClick={() => { hapticSelection(); setSelW(w.id); }} style={{ flex: 1, padding: "11px 6px 9px", borderRadius: 15, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, border: `2px solid ${on ? w.color : "var(--border)"}`, background: on ? alpha(w.color, 0.1) : "var(--bg)", cursor: "pointer" }}><DI2 id={w.id} accent={w.neon || w.color} size={19} /><span style={{ fontSize: 11.5, fontFamily: "var(--font-h)", fontWeight: on ? 800 : 600, color: on ? w.color : "var(--muted)" }}>{w.name}</span>{w.desc && <span style={{ fontSize: 8.5, color: "var(--muted)", fontFamily: "var(--font-b)", opacity: 0.75, lineHeight: 1 }}>{w.desc}</span>}</button>; })}</div></>}
-
-          <div style={{ height: 1, background: "var(--border)", margin: "16px -18px" }} />
-
-          <div style={{ ...microLabel("var(--muted)"), marginBottom: 11 }}>{isExp ? "Category" : "Source"}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>{catList.map(c => { const on = selCatId === c.id; return <button key={c.id} onClick={() => { hapticSelection(); setSelCat(c.id); }} style={{ padding: "8px 13px 8px 10px", borderRadius: 100, fontSize: 12.5, fontFamily: "var(--font-h)", border: `1.5px solid ${on ? c.color : "var(--border)"}`, background: on ? alpha(c.color, 0.13) : "var(--bg)", color: on ? c.color : "var(--ts)", cursor: "pointer", fontWeight: on ? 800 : 600, display: "flex", alignItems: "center", gap: 6 }}><DI2 id={c.id} accent={c.neon || c.color} size={15} />{c.name}</button>; })}</div>
-
-          {isExp && (() => {
-            const SPL = "var(--acc)";
-            // alpha() parses hex — handing it "var(--acc)" silently yielded
-            // rgba(0,0,0,a), which is why this whole panel used to be tinted
-            // translucent BLACK instead of accent indigo. --acc is #7B8CDE in
-            // both themes, so the literal is safe here (and CLAUDE.md lists
-            // "values fed to alpha()" as the raw-hex exception).
-            const SPL_A = "#7B8CDE";
-            const q = splitNew.trim();
-            const isSel = nm => splitSel.some(p => sameName(p, nm));
-            // Adopt the canonical spelling of someone already known, so typing
-            // "rakesh" attaches to the existing "Rakesh" rather than forking a
-            // second person who then needs merging in the IOU wallet.
-            const pick = raw => { const nm = String(raw || "").trim().slice(0, 40); sSplitNew(""); if (!nm || isSel(nm)) return; sSplitSel(p => [...p, splitPeople.find(x => sameName(x, nm)) || nm]); };
-            const drop = nm => sSplitSel(p => p.filter(x => !sameName(x, nm)));
-            // Ranked over EVERY person you've split with (no 12-name cap), minus
-            // whoever is already in, paged so a long list isn't a wall of chips.
-            const matches = rankPeople(q, splitPeople, { limit: 0, exclude: splitSel });
-            const PAGE = 8;
-            const shown = splitAll ? matches : matches.slice(0, PAGE);
-            const hidden = matches.length - shown.length;
-            // Two chars minimum: mid-typing, "a" is a search, not a request to
-            // create a person called "a". Enter still creates whatever you typed.
-            const canCreate = q.length >= 2 && !hasExactPerson(q, splitPeople) && !isSel(q);
-            // Enter takes the top hit when what you typed is a prefix of it
-            // (typing "rak" + Enter means Rakesh), otherwise it creates the
-            // literal text — so Enter can never quietly pick the wrong person.
-            const top = matches[0]?.name || "";
-            const onEnter = () => { if (!q) return; pick(top && top.toLowerCase().startsWith(q.toLowerCase()) ? top : q); };
-            const heads = splitSel.length + 1;
-            const shares = distributeAmount(inrAmt, heads);
-            const chipBase = { padding: "7px 12px", borderRadius: 100, fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%", minWidth: 0 };
-            const suggChip = { ...chipBase, border: "1.5px solid var(--border)", background: "var(--card)", color: "var(--ts)" };
-            const createChip = { ...chipBase, border: `1.5px solid ${SPL}`, background: alpha(SPL_A, 0.14), color: SPL, fontWeight: 800 };
-            const selPill = { ...chipBase, paddingRight: 5, border: `1.5px solid ${alpha(SPL_A, 0.42)}`, background: alpha(SPL_A, 0.13), color: SPL, fontWeight: 800, cursor: "default" };
-            const clip = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 };
-            return <>
-              <button onClick={() => { hapticSelection(); sSplitOn(v => !v); }} aria-pressed={splitOn} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 12, padding: "9px 12px", borderRadius: 12, border: `1.5px solid ${splitOn ? alpha(SPL_A, 0.5) : "var(--border)"}`, background: splitOn ? alpha(SPL_A, 0.07) : "var(--bg)", cursor: "pointer", textAlign: "left", transition: "background .15s, border-color .15s" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-                  <Users size={16} weight={splitOn ? "fill" : "regular"} color={splitOn ? SPL : "var(--muted)"} />
-                  <span style={{ fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 700, color: splitOn ? SPL : "var(--text)" }}>Split with friends</span>
-                  {splitOn && splitSel.length > 0 && <span style={{ fontSize: 10, fontFamily: "var(--font-h)", fontWeight: 800, color: SPL, background: alpha(SPL_A, 0.14), borderRadius: 8, padding: "2px 7px" }}>{splitSel.length}</span>}
-                </div>
-                <div style={{ width: 32, height: 18, borderRadius: 9, background: splitOn ? SPL : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s" }}><div style={{ position: "absolute", top: 2, left: splitOn ? 16 : 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", transition: "left .15s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)" }} /></div>
-              </button>
-              {splitOn && <div style={{ marginTop: 8, padding: 12, borderRadius: 14, border: `1px solid ${alpha(SPL_A, 0.32)}`, background: alpha(SPL_A, 0.05) }}>
-                <div style={{ ...microLabel(SPL), fontSize: 9.5, letterSpacing: "1.2px", marginBottom: 8 }}>Splitting with · {heads}</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                  <span style={{ ...selPill, paddingRight: 12, background: alpha(SPL_A, 0.2) }}>You{inrAmt > 0 ? ` · ${fmt(shares[0] ?? 0)}` : ""}</span>
-                  {splitSel.map(nm => <span key={nm} style={selPill}><span style={clip}>{nm}</span><button onClick={() => drop(nm)} aria-label={`Remove ${nm} from the split`} style={{ width: 18, height: 18, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: alpha(SPL_A, 0.22), color: SPL, cursor: "pointer", padding: 0 }}><IconX size={11} stroke={3} /></button></span>)}
-                  {splitSel.length === 0 && <span style={{ fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", alignSelf: "center" }}>just you so far — add someone below</span>}
-                </div>
-                <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-                  <IconSearch size={15} stroke={2.2} style={{ position: "absolute", left: 11, color: "var(--muted)", pointerEvents: "none" }} />
-                  <input value={splitNew} onChange={e => { sSplitNew(e.target.value); sSplitAll(false); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} placeholder={splitPeople.length ? "Search or add a friend…" : "Friend's name…"} aria-label="Search or add a friend to split with" style={{ flex: 1, minWidth: 0, height: 38, padding: "0 34px 0 32px", borderRadius: 10, border: `1px solid ${q ? alpha(SPL_A, 0.5) : "var(--border)"}`, background: "var(--card)", color: "var(--text)", fontSize: 13, fontFamily: "var(--font-b)", outline: "none" }} />
-                  {q && <button onClick={() => sSplitNew("")} aria-label="Clear search" style={{ position: "absolute", right: 8, width: 22, height: 22, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: "var(--border)", color: "var(--ts)", cursor: "pointer", padding: 0 }}><IconX size={12} stroke={3} /></button>}
-                </div>
-                {(canCreate || shown.length > 0) && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 9 }}>
-                  {shown.map(({ name }) => { const [pre, mid, post] = highlightParts(name, q); return <button key={name} onClick={() => pick(name)} style={suggChip}><span style={clip}>{pre}<b style={{ color: SPL, fontWeight: 800 }}>{mid}</b>{post}</span></button>; })}
-                  {/* Create comes LAST: while you're typing, an existing person is
-                      the likelier target, and a primary-styled chip in the first
-                      slot invites a mis-tap that forks a duplicate. With no
-                      matches it's the only chip, so it's prominent anyway. */}
-                  {canCreate && <button onClick={() => pick(q)} style={createChip}><IconPlus size={13} stroke={3} /><span style={clip}>Add “{q}”</span></button>}
-                </div>}
-                {matches.length > PAGE && <button onClick={() => sSplitAll(v => !v)} style={{ marginTop: 8, border: "none", background: "none", padding: 0, color: SPL, fontFamily: "var(--font-h)", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>{splitAll ? "Show fewer" : `Show all ${matches.length}`}{splitAll ? "" : ` (+${hidden})`}</button>}
-                {q && matches.length === 0 && <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)" }}>No one you've split with matches “{q}” — add them as someone new.</div>}
-                {splitSel.length > 0 && <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${alpha(SPL_A, 0.22)}`, fontSize: 11.5, fontFamily: "var(--font-h)", fontWeight: 700, color: inrAmt > 0 ? SPL : "var(--muted)", lineHeight: 1.5 }}>{inrAmt > 0 ? `${fmt(inrAmt)} ÷ ${heads} (you + ${splitSel.length}) → each ${fmt(shares[1] ?? 0)} · ${splitSel.length} IOU${splitSel.length === 1 ? "" : "s"} on save` : "Enter the amount above to see everyone's share."}</div>}
-              </div>}
-            </>;
-          })()}
-
-          <div style={{ height: 1, background: "var(--border)", margin: "16px -18px" }} />
-
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 11 }}>
-            <span style={microLabel("var(--muted)")}>Details</span>
+        {/* GROUPED ROWS — label left, value right, 52px each */}
+        <div style={{ ...card, marginBottom: 12, overflow: "hidden" }}>
+          {!theyPaid && <div style={rowS}>
+            <span style={rowLbl}>{isExp ? "Pay from" : "Into"}</span>
+            {isExp && untracked ? <span style={{ flex: 1, fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.4, textAlign: "left" }}><span style={{ color: "var(--warn)", fontWeight: 800, fontFamily: "var(--font-h)" }}>Untracked cash.</span> Counts as spending, but no wallet balance changes.</span>
+              : <div role="radiogroup" aria-label={isExp ? "Pay from" : "Receive into"} style={{ display: "flex", gap: 6, overflowX: "auto", flex: 1, minWidth: 0, scrollbarWidth: "none", padding: "2px 0" }}>{walletsList.map(w => { const on = selW === w.id; return <button key={w.id} role="radio" aria-checked={on} onClick={() => setSelW(w.id)} style={{ ...pill(on, w.color), flex: walletsList.length <= 3 ? 1 : "0 0 auto", padding: "0 10px" }}><DI2 id={w.id} accent={w.neon || w.color} size={14} />{w.name}</button>; })}</div>}
+          </div>}
+          {!theyPaid && hair}
+          <div style={rowS}>
+            <span style={rowLbl}>Date</span>
+            <div style={{ display: "flex", gap: 6, flex: 1, minWidth: 0 }}>
+              <button onClick={() => sDate(todayK)} aria-pressed={date === todayK} style={{ ...pill(date === todayK, tc), flex: 1, padding: "0 8px" }}>Today</button>
+              <button onClick={() => sDate(ydayK)} aria-pressed={date === ydayK} style={{ ...pill(date === ydayK, tc), flex: 1, padding: "0 8px" }}>Yesterday</button>
+              <input type="date" value={date} max={todayK} onChange={e => sDate(e.target.value || todayK)} aria-label="Pick another date" style={{ ...pill(customDate, tc), flex: 1.2, minWidth: 0, padding: "0 8px", fontSize: 12, outline: "none", WebkitAppearance: "none", appearance: "none" }} />
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 7, marginBottom: 7 }}>
-            <input type="date" value={date} max={localDateKey()} onChange={e => sDate(e.target.value)} style={{ ...is, flex: 1, minWidth: 0, padding: "0 12px", height: 44, fontFamily: "var(--font-h)", fontWeight: 600, fontSize: 12.5 }} />
-          </div>
-          <div style={{ marginBottom: 8 }}>
-            <input value={note} onChange={e => { const v = e.target.value; sNote(v); if (type === "expense") { const kw = v.toLowerCase().trim(); const m = autoRules.find(r => kw.includes(r.keyword.toLowerCase())); const p = m ? null : predictCat(catModel, { note: v, walletId: wid, amount: parseAmount(amt) }, { validCategoryIds: catIdSet }); if (m) { fillCat(m.categoryId, { categoryId: m.categoryId, source: "rule", token: m.keyword }); } else if (p && p.categoryId && p.confidence >= CONFIDENT_ENOUGH) { fillCat(p.categoryId, { categoryId: p.categoryId, source: p.source, token: p.why[0]?.token || null }); } else { sAutoCat(null); } } }} placeholder="Add a note…" style={{ ...is, height: 44, padding: "0 12px" }} />
-          </div>
-          {/* Says WHY, so an auto-filled category never reads as the app guessing at
-              you. It is not interactive — tapping any category chip retires it. */}
-          {autoCat && type === "expense" && (() => { const c = cats.find(x => x.id === autoCat.categoryId); if (!c) return null; return <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, padding: "6px 9px", borderRadius: 10, background: alpha(c.color, 0.08) }}><Lightning size={11} weight="fill" color={c.color} /><span style={{ fontSize: 10.5, fontFamily: "var(--font-b)", color: "var(--muted)" }}>Set to <strong style={{ color: c.color, fontFamily: "var(--font-h)" }}>{c.name}</strong>{autoCat.token ? <> — you file “{autoCat.token}” here</> : autoCat.source === "context" ? <> — from how you usually log this</> : null}</span></div>; })()}
-          {isExp && <button onClick={() => { hapticSelection(); sFixed(f => !f); }} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, padding: "8px 12px", borderRadius: 10, border: `1px solid ${fixed ? alpha("#A78BFA", 0.5) : "var(--border)"}`, background: fixed ? alpha("#A78BFA", 0.07) : "var(--bg)", cursor: "pointer", textAlign: "left", transition: "background .15s, border-color .15s" }}><span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><Lightning size={14} weight={fixed ? "fill" : "regular"} color={fixed ? "var(--acc2)" : "var(--muted)"} /><span style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, color: fixed ? "var(--acc2)" : "var(--text)" }}>Fixed cost</span><span style={{ fontFamily: "var(--font-b)", fontSize: 10, color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>· rent, bills, recharge</span></span><span style={{ width: 30, height: 17, borderRadius: 9, background: fixed ? "var(--acc2)" : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s", display: "inline-block" }}><span style={{ position: "absolute", top: 2, left: fixed ? 15 : 2, width: 13, height: 13, borderRadius: "50%", background: "#fff", transition: "left .15s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", display: "inline-block" }} /></span></button>}
-          {/* Loose cash: real spending you didn't track to a wallet. It counts in every spend total, budget and category share, and moves no balance, so it can't overdraw anything. */}
-          {isExp && <button onClick={() => { hapticSelection(); sUntracked(u => !u); }} aria-pressed={untracked} title="Spent from loose cash you don't track in a wallet — counts as spending, moves no balance" style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, padding: "8px 12px", borderRadius: 10, border: `1px solid ${untracked ? alpha("#E9A23B", 0.55) : "var(--border)"}`, background: untracked ? alpha("#E9A23B", 0.08) : "var(--bg)", cursor: "pointer", textAlign: "left", transition: "background .15s, border-color .15s" }}><span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><HandCoins size={14} weight={untracked ? "fill" : "regular"} color={untracked ? "var(--warn)" : "var(--muted)"} /><span style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, color: untracked ? "var(--warn)" : "var(--text)" }}>Untracked</span><span style={{ fontFamily: "var(--font-b)", fontSize: 10, color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>· loose cash, no wallet</span></span><span style={{ width: 30, height: 17, borderRadius: 9, background: untracked ? "var(--warn)" : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s", display: "inline-block" }}><span style={{ position: "absolute", top: 2, left: untracked ? 15 : 2, width: 13, height: 13, borderRadius: "50%", background: "#fff", transition: "left .15s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", display: "inline-block" }} /></span></button>}
-          <div style={{ marginBottom: 10 }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} /></div>
+          {isExp && <>{hair}<button onClick={() => sSheet("with")} style={{ ...rowS, width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}>
+            <span style={rowLbl}>With</span>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7 }}>
+              <Users size={16} weight={withSel.length ? "fill" : "regular"} color={withSel.length ? SPL : "var(--muted)"} style={{ flexShrink: 0 }} />
+              <span style={{ ...clip, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: withSel.length ? 800 : 600, color: withSel.length ? SPL : "var(--muted)" }}>{withSummary || "Just you · split or lend"}</span>
+            </span>
+            <CaretRight size={14} weight="bold" color="var(--muted)" />
+          </button></>}
         </div>
 
-        <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(tc, 0.6) : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(tc, 0.4)}` }}>
-          {submitting && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite" /></path></svg>}
-          {!submitting && <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">{isInc ? <><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></> : <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>}</svg>}
-          {submitting ? "Uploading…" : (isExp ? "Add Expense" : "Add Income")}
-          {!submitting && parseAmount(amt) > 0 && <span style={{ opacity: 0.85, fontWeight: 700 }}>· {fmt(inrAmt)}</span>}
-        </button>
+        {/* OPTIONS — small toggle chips, not full-width rows */}
+        {!theyPaid && (isExp || cloudinaryEnabled) && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
+          {isExp && <button onClick={() => sFixed(f => !f)} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={pill(fixed, "var(--acc2)")}><Lightning size={14} weight={fixed ? "fill" : "regular"} />Fixed cost</button>}
+          {/* Loose cash: real spending you didn't track to a wallet. It counts in every spend total, budget and category share, and moves no balance, so it can't overdraw anything. */}
+          {isExp && <button onClick={() => sUntracked(u => !u)} aria-pressed={untracked} title="Spent from loose cash you don't track in a wallet — counts as spending, moves no balance" style={pill(untracked, "var(--warn)")}><HandCoins size={14} weight={untracked ? "fill" : "regular"} />Untracked</button>}
+          {cloudinaryEnabled && <ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} />}
+        </div>}
+
+        {/* SAVE — stays in reach above the tab bar */}
+        <div style={{ position: "sticky", bottom: "calc(88px + env(safe-area-inset-bottom, 0px))", zIndex: 5 }}>
+          <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(theyPaid ? SPL_A : tc, 0.6) : theyPaid ? SPL : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(theyPaid ? SPL_A : tc, 0.4)}` }}>
+            {submitting && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"><animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.8s" repeatCount="indefinite" /></path></svg>}
+            {submitting ? "Saving…" : theyPaid ? "Add IOU" : isExp ? "Add Expense" : "Add Income"}
+            {!submitting && parseAmount(amt) > 0 && <span style={{ opacity: 0.85, fontWeight: 700 }}>· {fmt(inrAmt)}</span>}
+          </button>
+        </div>
+
+        {/* CATEGORY / SOURCE SHEET */}
+        {sheet === "cat" && <BottomSheet title={isExp ? "Category" : "Source"} onClose={() => sSheet(null)}>
+          {isExp && catLock && <button onClick={() => { unlockCat(); sSheet(null); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "11px 12px", marginBottom: 12, borderRadius: 12, border: `1.5px dashed ${alpha(tc, 0.5)}`, background: alpha(tc, 0.05), color: tc, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 800, cursor: "pointer", textAlign: "left" }}><Lightning size={14} weight="fill" />Pick it from my note instead</button>}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>{catList.map(c => { const on = (isExp ? catId : srcId) === c.id; return <button key={c.id} aria-pressed={on} onClick={() => { if (isExp) lockCat(c.id); else sSrc(c.id); sSheet(null); }} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, minHeight: 76, padding: "10px 6px", borderRadius: 14, border: `1.5px solid ${on ? c.color : "var(--border)"}`, background: on ? alpha(c.color, 0.12) : "var(--bg)", cursor: "pointer" }}><span style={{ width: 34, height: 34, borderRadius: 11, display: "inline-flex", alignItems: "center", justifyContent: "center", background: alpha(c.color, 0.14) }}><DI2 id={c.id} accent={c.neon || c.color} size={18} /></span><span style={{ fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: on ? 800 : 600, color: on ? c.color : "var(--text)", lineHeight: 1.2, textAlign: "center", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{c.name}</span></button>; })}</div>
+          {missing.length > 0 && <>
+            <div style={{ ...microLabel("var(--muted)"), margin: "16px 0 8px" }}>Add a category</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{missing.map(k => <button key={k.kind} onClick={() => { onAddCategory({ id: k.kind, name: k.label, color: k.color }); lockCat(k.kind); sSheet(null); }} style={{ ...pill(false, k.color), height: 32, borderStyle: "dashed" }}><IconPlus size={12} stroke={3} />{k.label}</button>)}</div>
+            <div style={{ fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 8, lineHeight: 1.5 }}>Notes about these already file under the closest category you have. Add one to keep them separate.</div>
+          </>}
+        </BottomSheet>}
+
+        {/* WITH SHEET — split, lend, or someone paid for you */}
+        {sheet === "with" && <BottomSheet title="Who's this with?" onClose={() => sSheet(null)} footer={<button onClick={() => sSheet(null)} style={{ width: "100%", padding: "13px", border: "none", borderRadius: 14, background: SPL, color: "#fff", fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>{withSel.length ? "Done" : "Just me"}</button>}>
+          <div role="radiogroup" aria-label="How it was paid" style={{ display: "flex", background: "var(--bg)", borderRadius: 12, padding: 3, gap: 2, border: "1px solid var(--border)" }}>{MODES.map(([k, lbl]) => { const on = withMode === k; return <button key={k} role="radio" aria-checked={on} onClick={() => { sWithMode(k); if (k === "theyPaid") sWithSel(p => p.slice(0, 1)); }} style={{ flex: 1, padding: "8px 4px", borderRadius: 9, border: "none", background: on ? "var(--card)" : "transparent", boxShadow: on ? "0 1px 4px rgba(0,0,0,0.08)" : "none", color: on ? SPL : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: on ? 800 : 600, cursor: "pointer", whiteSpace: "nowrap" }}>{lbl}</button>; })}</div>
+          <div style={{ fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-b)", margin: "8px 2px 12px", lineHeight: 1.45 }}>{MODES.find(m => m[0] === withMode)[2]}{withMode === "theyPaid" ? " Pick one person." : ""}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+            {withMode === "split" && <span style={{ ...selPill, paddingRight: 12, background: alpha(SPL_A, 0.2) }}>You{inrAmt > 0 ? ` · ${fmt(shares[0] ?? 0)}` : ""}</span>}
+            {withSel.map(nm => <span key={nm} style={selPill}><span style={clip}>{nm}</span><button onClick={() => drop(nm)} aria-label={`Remove ${nm} from the split`} style={{ width: 18, height: 18, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: alpha(SPL_A, 0.22), color: SPL, cursor: "pointer", padding: 0 }}><IconX size={11} stroke={3} /></button></span>)}
+            {withSel.length === 0 && withMode !== "split" && <span style={{ fontSize: 11.5, fontFamily: "var(--font-b)", color: "var(--muted)", alignSelf: "center" }}>No one yet — search below.</span>}
+          </div>
+          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+            <IconSearch size={15} stroke={2.2} style={{ position: "absolute", left: 11, color: "var(--muted)", pointerEvents: "none" }} />
+            <input value={withQ} onChange={e => { sWithQ(e.target.value); sWithAll(false); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} placeholder={splitPeople.length ? "Search or add a friend…" : "Friend's name…"} aria-label="Search or add a friend" autoComplete="off" style={{ flex: 1, minWidth: 0, height: 40, padding: "0 34px 0 32px", borderRadius: 11, border: `1px solid ${q ? alpha(SPL_A, 0.5) : "var(--border)"}`, background: "var(--bg)", color: "var(--text)", fontSize: 14, fontFamily: "var(--font-b)", outline: "none" }} />
+            {q && <button onClick={() => sWithQ("")} aria-label="Clear search" style={{ position: "absolute", right: 8, width: 22, height: 22, display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", borderRadius: "50%", background: "var(--border)", color: "var(--ts)", cursor: "pointer", padding: 0 }}><IconX size={12} stroke={3} /></button>}
+          </div>
+          {(canCreate || shown.length > 0) && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 9 }}>
+            {shown.map(({ name }) => { const [pre, mid, post] = highlightParts(name, q); return <button key={name} onClick={() => pick(name)} style={{ ...chipBase, border: "1.5px solid var(--border)", background: "var(--card)", color: "var(--ts)" }}><span style={clip}>{pre}<b style={{ color: SPL, fontWeight: 800 }}>{mid}</b>{post}</span></button>; })}
+            {/* Create comes LAST: mid-typing, an existing person is the likelier
+                target, and a primary chip in the first slot invites the mis-tap
+                that forks a duplicate. */}
+            {canCreate && <button onClick={() => pick(q)} style={{ ...chipBase, border: `1.5px solid ${SPL}`, background: alpha(SPL_A, 0.14), color: SPL, fontWeight: 800 }}><IconPlus size={13} stroke={3} /><span style={clip}>Add “{q}”</span></button>}
+          </div>}
+          {matches.length > PAGE && <button onClick={() => sWithAll(v => !v)} style={{ marginTop: 8, border: "none", background: "none", padding: 0, color: SPL, fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: 700, cursor: "pointer" }}>{withAll ? "Show fewer" : `Show all ${matches.length} (+${matches.length - shown.length})`}</button>}
+          {q && matches.length === 0 && <div style={{ marginTop: 8, fontSize: 11.5, fontFamily: "var(--font-b)", color: "var(--muted)" }}>No one you've split with matches “{q}” — add them as someone new.</div>}
+          {previewLine && <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 12, background: alpha(SPL_A, 0.08), fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 700, color: inrAmt > 0 ? SPL : "var(--muted)", lineHeight: 1.5 }}>{previewLine}</div>}
+        </BottomSheet>}
       </>;
     })()}
     {type === "recurring" && <>{/* A recurring row is a bill OR an income. Switching also swaps the category list (expense categories vs income sources) and the default, since an income has no "Rent / PG". */}<div style={{ display: "flex", gap: 6, marginBottom: 14 }}>{[["expense", "Bill"], ["income", "Income"]].map(([k, lbl]) => { const on = rKind === k; const col = k === "income" ? "var(--pos)" : "var(--acc2)"; return <button key={k} onClick={() => { sRK(k); sRC(k === "income" ? (isrc[0]?.id || "") : "rent"); if (k === "income" && isUpiLite(aw.find(w => w.id === rWal) || {})) sRW(aw.find(w => !isUpiLite(w))?.id || "bank"); }} style={{ flex: 1, padding: "8px", borderRadius: 10, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 700, cursor: "pointer", border: `1.5px solid ${on ? col : "var(--border)"}`, background: on ? tint(col, "18") : "var(--card)", color: on ? col : "var(--muted)" }}>{lbl}</button>; })}</div><label style={ls}>Name</label><input value={rName} onChange={e => sRN(e.target.value)} placeholder="e.g. Netflix, Rent…" style={{ ...is, marginBottom: 12 }} /><label style={ls}>Amount ({CUR})</label><input type="number" value={rAmt} onChange={e => sRA(e.target.value)} placeholder="0" style={{ ...is, fontSize: 24, fontWeight: 700, fontFamily: "var(--font-h)", textAlign: "center", padding: "14px", color: "var(--acc2)", borderColor: "var(--acc2)", marginBottom: 16 }} /><div style={{ height: 1, background: "var(--border)", margin: "4px 0 16px" }} /><div style={{ fontFamily: "var(--font-h)", fontSize: 10, color: "var(--muted)", letterSpacing: "1.5px", fontWeight: 700, marginBottom: 14 }}>{rKind === "income" ? "SOURCE" : "CATEGORY"}</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>{(rKind === "income" ? isrc : (rCats || RC)).map(c => <button key={c.id} onClick={() => sRC(c.id)} style={{ padding: "6px 12px", borderRadius: 8, fontSize: 12, fontFamily: "var(--font-b)", border: `1.5px solid ${rCat === c.id ? c.color : "var(--border)"}`, background: rCat === c.id ? tint(c.color, "18") : "var(--card)", color: rCat === c.id ? c.color : "var(--ts)", cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}><DI2 id={c.id} accent={c.neon || c.color} size={13} />{c.name}</button>)}</div>
@@ -1468,7 +1557,7 @@ function ConfirmM({ title, body, confirmLabel = "Delete", danger = true, onConfi
   </div></div>;
 }
 
-function EditTxM({ item: it, categories: cats, incomeSources: isrc, wallets: wl, blockedReason, onSave, onClose }) {
+function EditTxM({ item: it, categories: cats, incomeSources: isrc, wallets: wl, blockedReason, amountLock, onSave, onClose }) {
   useLockBodyScroll();
   const isE = it.type === "expense", isI = it.type === "income", isTr = it.type === "transfer";
   const [amt, sAmt] = useState(String(it.amount ?? ""));
@@ -1517,7 +1606,8 @@ function EditTxM({ item: it, categories: cats, incomeSources: isrc, wallets: wl,
         <button onClick={onClose} style={{ width: "100%", padding: "13px", border: "none", borderRadius: 13, background: "var(--bg)", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Got it</button>
       </> : <>
         <label style={lbl}>Amount ({CUR})</label>
-        <input type="number" inputMode="decimal" value={amt} onChange={e => sAmt(e.target.value)} style={{ ...field, fontSize: 26, fontWeight: 700, fontFamily: "var(--font-h)", textAlign: "center", padding: "13px", color: accent, borderColor: accent, marginBottom: 16 }} />
+        <input type="number" inputMode="decimal" value={amt} readOnly={!!amountLock} onChange={e => { if (!amountLock) sAmt(e.target.value); }} style={{ ...field, fontSize: 26, fontWeight: 700, fontFamily: "var(--font-h)", textAlign: "center", padding: "13px", color: accent, borderColor: accent, marginBottom: amountLock ? 6 : 16, opacity: amountLock ? 0.7 : 1 }} />
+        {amountLock && <p style={{ fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.5, margin: "0 0 16px" }}>{amountLock}</p>}
 
         {!isTr && <>
           <label style={lbl}>{isI ? "Source" : "Category"}</label>
@@ -2753,7 +2843,10 @@ export default function Nomad() {
     // Events tab, and doing it from a history row would leave the IOUs quoting
     // the old number while the expense showed the new one.
     const linked = it.type === "expense" && it.groupId ? sp.filter(x => x.groupId === it.groupId && !x.deleted_at).length : 0;
-    sEditTxTgt({ item: it, blocked: linked > 0 ? `This expense is split with ${linked} ${linked === 1 ? "person" : "people"}. Editing it has to rebuild those IOUs, so open it from its event — the pencil there regenerates the splits with the new amount.` : null });
+    // An EVENT expense goes back to its event, whose editor regenerates the
+    // splits. One tagged from the Log form is edited here, but its amount is
+    // fixed: the IOUs quote shares of it.
+    sEditTxTgt({ item: it, blocked: linked > 0 && it.eventId ? `This expense is split with ${linked} ${linked === 1 ? "person" : "people"}. Editing it has to rebuild those IOUs, so open it from its event — the pencil there regenerates the splits with the new amount.` : null, amountLock: linked > 0 && !it.eventId ? `Shared with ${linked} ${linked === 1 ? "person" : "people"}, so the amount stays as it is. To change it, delete this expense (its IOUs go with it) and log it again.` : null });
   }, [sp]);
   // Close out a participant-to-participant debt NOMAD does not record.
   //
@@ -3594,6 +3687,9 @@ export default function Nomad() {
     const date = patch.date || before.date;
 
     const after = { ...before, ...patch, amount: amt, note, date };
+    // A tagged expense's IOUs are shares of its amount; changing it here would
+    // leave them quoting the old number.
+    if (type === "expense" && before.groupId && amt !== roundMoney(before.amount) && sp.some(x => x.groupId === before.groupId && !x.deleted_at)) { showT("This expense has IOUs tied to its amount. Delete and log it again to change the amount.", "error"); return false; }
     if (type === "transfer") {
       if (!after.fromWallet || !after.toWallet) { showT("Pick a source and a destination wallet", "error"); return false; }
       if (after.fromWallet === after.toWallet) { showT("Source and destination must be different wallets", "error"); return false; }
@@ -3630,14 +3726,19 @@ export default function Nomad() {
       const exp = ex.find(e => e.id === id);
       if (!exp) return;
       const splits = exp.groupId ? sp.filter(s => s.groupId === exp.groupId) : [];
-      const settlements = exp.groupId ? stl.filter(s => s.groupId === exp.groupId) : [];
+      // A NET settle writes its records with splitId but no groupId, so match
+      // on either: otherwise deleting the expense took its IOUs and left their
+      // payments behind — cash in a wallet with nothing on screen to explain it.
+      const splitIds = new Set(splits.map(s => s.id));
+      const ownsStl = s => s.groupId === exp.groupId || (!!s.splitId && splitIds.has(s.splitId));
+      const settlements = exp.groupId ? stl.filter(ownsStl) : [];
       sEx(p => p.filter(e => e.id !== id));
       sbDelete("expenses", id);
       putTrash(localStorage, "expenses", exp);
       if (splits.length) putTrash(localStorage, "splits", splits);
       if (exp.groupId) {
         sSp(p => p.filter(s => s.groupId !== exp.groupId));
-        sStl(p => p.filter(s => s.groupId !== exp.groupId));
+        sStl(p => p.filter(s => !ownsStl(s)));
         splits.forEach(s => sbDelete("splits", s.id));
         settlements.forEach(s => sbDeleteRow("settlements", s.id));
       }
@@ -4257,11 +4358,12 @@ export default function Nomad() {
   const impBackup = (file) => { const r = new FileReader(); r.onerror = () => showT("Failed to read backup file", "error"); r.onload = (e) => { try { const d = JSON.parse(e.target.result); if (!d._v || !d._v.startsWith("nomad")) { showT("Invalid backup file", "error"); return } const arrFields = ["expenses", "incomes", "transfers", "settlements", "splits", "recurring", "events", "categories", "incomeSources"]; for (const f of arrFields) { if (d[f] !== undefined && !Array.isArray(d[f])) { showT(`Backup corrupt: ${f}`, "error"); return; } } sEx(d.expenses || []); sInc(d.incomes || []); sTr(d.transfers || []); sStl(d.settlements || []); sSp(d.splits || []); sRec(d.recurring || []); sEvs(d.events || []); if (d.categories?.length) sCats(d.categories); if (d.incomeSources?.length) sIsrc(d.incomeSources); if (d.darkMode !== undefined) sDm(d.darkMode); if (d.walletStartBal && typeof d.walletStartBal === "object") sWsb(d.walletStartBal); if (d.wallets?.length) sWallets(d.wallets); if (Array.isArray(d.autoRules)) sAutoRules(d.autoRules); if (d.budgets && typeof d.budgets === "object") sBudgets(d.budgets); if (Array.isArray(d.goals)) sGoals(d.goals); if (Array.isArray(d.recCats) && d.recCats.length) sRecCats(d.recCats); if (d.budgetCfg && typeof d.budgetCfg === "object") sBudgetCfg(normalizeBudgetCfg(d.budgetCfg)); if (d.edgeResolved && typeof d.edgeResolved === "object" && !Array.isArray(d.edgeResolved)) sEdgeResolved(d.edgeResolved); if (Array.isArray(d.calLog)) { sCalLog(d.calLog); try { localStorage.setItem("nomad-cal-log", JSON.stringify(d.calLog.slice(0, 50))); } catch { /* quota */ } } showT("Backup restored on this device", "success") } catch { showT("Failed to read file", "error") } }; r.readAsText(file) };
 
   if (showSetup) return <CredentialSetup onDone={() => window.location.reload()} onCancel={() => setShowSetup(false)} />;
-  if (!loaded) return null;
+  // Until the local backup is applied, keep showing the boot splash. Returning
+  // null here replaced index.html's splash with a blank screen for a frame.
+  if (!loaded) return <div id="nomad-splash"><div className="nm-word">NOMAD</div><div className="nm-dots"><i /><i /><i /></div></div>;
   const theme = dm ? { "--bg": "#000000", "--card": "#0F0F0F", "--border": "#1F1F1F", "--text": "#E5E7EB", "--ts": "#9CA3AF", "--muted": "#6B7280", "--nav-bg": "rgba(0,0,0,0.95)", "--neu-bg": "#161616", "--neu-lt": "#242424", "--neu-dk": "#000000", "--pos": "#6BAA75", "--neg": "#E07A5F", "--danger": "#D4726A", "--acc": "#7B8CDE", "--acc2": "#A78BFA", "--warn": "#FBBF24", "--gold": "#C9A96E" } : { "--bg": "#F2F0EB", "--card": "#FFF", "--border": "rgba(0,0,0,0.06)", "--text": "#1A1A2E", "--ts": "#4A4A5A", "--muted": "#8A8A9A", "--nav-bg": "rgba(242,240,235,0.92)", "--neu-bg": "#F2F0EB", "--neu-lt": "#FFFFFF", "--neu-dk": "#D4CFC6", "--pos": "#6BAA75", "--neg": "#E07A5F", "--danger": "#D4726A", "--acc": "#7B8CDE", "--acc2": "#A78BFA", "--warn": "#FBBF24", "--gold": "#C9A96E" };
 
   return <div className="nmClip" style={{ ...theme, fontFamily: "var(--font-b)", background: "var(--bg)", color: "var(--text)", minHeight: "100vh", width: "100%", maxWidth: 430, margin: "0 auto", padding: "0 0 calc(110px + env(safe-area-inset-bottom, 0px))", boxSizing: "border-box" }}><style>{`
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800&family=Playfair+Display:wght@400;500&family=Martian+Mono:wght@400;500;600&display=swap');
 :root{--font-h:'Plus Jakarta Sans',sans-serif;--font-b:'Nunito',sans-serif;--font-m:'Martian Mono',monospace}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
@@ -4270,7 +4372,7 @@ html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
 body{background:${dm ? "#000000" : "#F2F0EB"}}
 input[type=date]{color-scheme:${dm ? "dark" : "light"}}input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}input[type=number]{-moz-appearance:textfield}
 ::-webkit-scrollbar{width:3px}::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
-button{transition:transform 0.1s ease,opacity 0.15s ease}button:active{transform:scale(0.96)}
+button{transition:opacity 0.15s ease}
 @keyframes fi{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 @keyframes fis{from{opacity:0;transform:scale(0.95)}to{opacity:1;transform:scale(1)}}
 @keyframes ld{from{transform:translateY(-6px) rotate(-5deg)}to{transform:translateY(-4px) rotate(5deg)}}
@@ -4395,7 +4497,7 @@ button{transition:transform 0.1s ease,opacity 0.15s ease}button:active{transform
         <CategorySpendCard expenses={exAll} categories={cats} formatCurrency={fmt} isFixed={isFix} />
         </div>}
 
-      {tab === "add" && <div className="pse" style={{ paddingTop: 20 }}><div style={{ display: "flex", gap: 6, marginBottom: 16 }}>{[["log", "Log"], ["iou", "IOU · Splits"]].map(([s, lbl]) => <button key={s} onClick={() => sAddSeg(s)} style={{ flex: 1, padding: "9px", borderRadius: 10, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 600, cursor: "pointer", border: `1.5px solid ${addSeg === s ? "var(--neg)" : "var(--border)"}`, background: addSeg === s ? "var(--neg)" : "var(--card)", color: addSeg === s ? "#fff" : "var(--muted)" }}>{lbl}</button>)}</div>{addSeg === "log" && <AddPage categories={cats} incomeSources={isrc} recurringCats={recCats} onAddExpense={addE} onAddIncome={addI} onAddTransfer={addT} onAddRec={addRec} onError={showT} defaults={addDefaults} autoRules={autoRules} catModel={catModel} wallets={wallets} cloudinaryEnabled={!!_creds.cloudName} splitPeople={splitPeopleList} onAddSplits={rows => { if (!rows.length) return; sSp(p => [...p, ...rows]); sbUpsert("splits", rows.map(r => ({ ...toSB(r, COLS.splits), deleted_at: null }))); const tot = roundMoney(rows.reduce((s, r) => s + r.amount, 0)); showT(`${rows.length} IOU${rows.length === 1 ? "" : "s"} created · ${fmt(tot)} to collect`, "success"); }} />}{addSeg === "iou" && <IOUWallet splits={sp} settlements={stl} categories={cats} wallets={wallets} events={evs} expenses={ex} fmt={fmt} uid={uid} isUpiLite={isUpiLite} SettleModal={SettleM} onAdd={s => { const sr = { ...s, createdAt: new Date().toISOString() }; sSp(p => [...p, sr]); sbUpsert("splits", [toSB(sr, COLS.splits)]); }} onSettle={settle} onSettleNet={settleNet} onSettleEventNet={settleEventNet} focusPerson={iouFocus} onFocusHandled={() => sIouFocus(null)} onSkip={skipSplit} onUnskip={unskipSplit} onEdit={editSplit} onDelete={id => delItem(id, "split")} onRenamePerson={(from, to) => { const f = (from || "").trim().toLowerCase(); const t = (to || "").trim(); if (!f || !t) return; const affected = sp.filter(s => !s.deleted_at && (s.name || "").trim().toLowerCase() === f); if (!affected.length) return; sSp(p => p.map(s => (s.name || "").trim().toLowerCase() === f ? { ...s, name: t } : s)); sbUpsert("splits", affected.map(s => toSB({ ...s, name: t }, COLS.splits))); showT(`${affected.length} IOU${affected.length === 1 ? "" : "s"} now under "${t}"`, "success"); }} onError={msg => showT(msg, "error")} />}</div>}
+      {tab === "add" && <div className="pse" style={{ paddingTop: 20 }}><div style={{ display: "flex", gap: 6, marginBottom: 16 }}>{[["log", "Log"], ["iou", "IOU · Splits"]].map(([s, lbl]) => <button key={s} onClick={() => sAddSeg(s)} style={{ flex: 1, padding: "9px", borderRadius: 10, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 600, cursor: "pointer", border: `1.5px solid ${addSeg === s ? "var(--neg)" : "var(--border)"}`, background: addSeg === s ? "var(--neg)" : "var(--card)", color: addSeg === s ? "#fff" : "var(--muted)" }}>{lbl}</button>)}</div>{addSeg === "log" && <AddPage categories={cats} incomeSources={isrc} recurringCats={recCats} onAddExpense={addE} onAddIncome={addI} onAddTransfer={addT} onAddRec={addRec} onError={showT} defaults={addDefaults} autoRules={autoRules} catModel={catModel} wallets={wallets} cloudinaryEnabled={!!_creds.cloudName} splitPeople={splitPeopleList} onAddSplits={rows => { if (!rows.length) return; sSp(p => [...p, ...rows]); sbUpsert("splits", rows.map(r => ({ ...toSB(r, COLS.splits), deleted_at: null }))); const tot = roundMoney(rows.reduce((s, r) => s + r.amount, 0)); const owe = rows.every(r => r.direction === "owe"); showT(owe ? `IOU added · you owe ${rows[0].name} ${fmt(tot)}` : rows.length === 1 ? `IOU added · ${rows[0].name} owes you ${fmt(tot)}` : `${rows.length} IOUs created · ${fmt(tot)} to collect`, "success"); }} onAddCategory={c => { if (!c || !c.id) return; sCats(p => p.some(x => x.id === c.id) ? p : [...p, c]); }} />}{addSeg === "iou" && <IOUWallet splits={sp} settlements={stl} categories={cats} wallets={wallets} events={evs} expenses={ex} fmt={fmt} uid={uid} isUpiLite={isUpiLite} SettleModal={SettleM} onAdd={s => { const sr = { ...s, createdAt: new Date().toISOString() }; sSp(p => [...p, sr]); sbUpsert("splits", [toSB(sr, COLS.splits)]); }} onSettle={settle} onSettleNet={settleNet} onSettleEventNet={settleEventNet} focusPerson={iouFocus} onFocusHandled={() => sIouFocus(null)} onSkip={skipSplit} onUnskip={unskipSplit} onEdit={editSplit} onDelete={id => delItem(id, "split")} onRenamePerson={(from, to) => { const f = (from || "").trim().toLowerCase(); const t = (to || "").trim(); if (!f || !t) return; const affected = sp.filter(s => !s.deleted_at && (s.name || "").trim().toLowerCase() === f); if (!affected.length) return; sSp(p => p.map(s => (s.name || "").trim().toLowerCase() === f ? { ...s, name: t } : s)); sbUpsert("splits", affected.map(s => toSB({ ...s, name: t }, COLS.splits))); showT(`${affected.length} IOU${affected.length === 1 ? "" : "s"} now under "${t}"`, "success"); }} onError={msg => showT(msg, "error")} />}</div>}
       {tab === "events" && <div className="pse" style={{ background: "transparent", padding: 0 }}><Events events={evs} expenses={ex} splits={sp} settlements={stl} categories={cats} wallets={wallets} staleByEvent={staleByEvent} edgeResolved={edgeResolved} onResolveEdge={resolveUntrackedEdge} onCreate={ev => { sEvs(p => [...p, ev]); sbUpsert("events", [toSB(ev, COLS.events)]) }} onAddExp={addE} onAddSplit={s => { const sr = { ...s, createdAt: new Date().toISOString() }; sSp(p => [...p, sr]); sbUpsert("splits", [toSB(sr, COLS.splits)]); showT(sr.direction === "owe" ? `You owe ${sr.name} ${fmt(sr.amount)}` : `${sr.name} owes you ${fmt(sr.amount)}`, "info") }} onSettleSplit={settle} onSettleEventNet={settleEventNet} onDeleteSplit={id => delItem(id, "split")} onSkipSplit={skipSplit} onUnskipSplit={unskipSplit} onEditSplit={(id, patch) => { sSp(p => p.map(s => s.id === id ? { ...s, ...patch } : s)); sbUpsert("splits", [{ id, ...patch }]); }} onDeleteExp={id => delItem(id, "expense")} onEditExp={(id, patch, { keepIous = false } = {}) => { const exp = ex.find(e => e.id === id); if (!exp) return false; const gid = exp.groupId || exp.id; const wallet = patch.paidBy && patch.paidBy !== "me" ? "__tracked__" : (patch.walletId ?? exp.walletId); const updated = { ...exp, ...patch, walletId: wallet }; const amt = roundMoney(Number(updated.amount) || 0); if (amt > 10000000) { showT("Amount too large (max ₹1 crore)", "error"); return false; } const short = overdrawnBy(wBal, exp, updated, wallets); if (short) { showT(`Not enough in ${short.name} — short by ${fmt(short.shortBy)}`, "error"); return false; } if (isUpiLite(updated.walletId, wallets)) { const u = upiLiteUsage(updated.date, updated.walletId); const mine = exp.walletId === updated.walletId && exp.date === updated.date ? (Number(exp.amount) || 0) : 0; if (roundMoney(u.day - mine + amt) > UPI_LITE_DAILY_SPEND) { showT(`UPI Lite daily limit ${fmt(UPI_LITE_DAILY_SPEND)} reached`, "error"); return false; } } if (!keepIous) { const oldSplits = sp.filter(s => s.groupId === gid); const oldStls = stl.filter(s => s.groupId === gid || oldSplits.some(o => o.id === s.splitId)); sSp(p => p.filter(s => s.groupId !== gid)); sStl(p => p.filter(s => !oldStls.includes(s))); oldSplits.forEach(s => sbDelete("splits", s.id)); oldStls.forEach(s => sbDeleteRow("settlements", s.id)); } sEx(p => p.map(e => e.id === id ? updated : e)); sbUpsert("expenses", [toSB(updated, COLS.expenses)]); return true; }} onMarkDone={id => { sEvs(p => p.map(e => e.id === id ? { ...e, status: "completed" } : e)); sbUpsert("events", [{ id, status: "completed" }]) }} onReopen={id => { sEvs(p => p.map(e => e.id === id ? { ...e, status: "active" } : e)); sbUpsert("events", [{ id, status: "active" }]); showT("Event reopened", "info") }} onUpdate={ev => { sEvs(p => p.map(e => e.id === ev.id ? ev : e)); sbUpsert("events", [toSB(ev, COLS.events)]); showT("Event updated", "success") }} onToast={showT} onDelete={id => { const ev = evs.find(e => e.id === id); if (!ev) return; const evSplits = sp.filter(s => s.eventId === id && !s.deleted_at); const evStls = stl.filter(s => s.eventId === id); sEvs(p => p.filter(e => e.id !== id)); sbDelete("events", id); putTrash(localStorage, "events", ev); if (evSplits.length) { sSp(p => p.filter(s => s.eventId !== id)); evSplits.forEach(s => sbDelete("splits", s.id)); putTrash(localStorage, "splits", evSplits); } if (evStls.length) { sStl(p => p.filter(s => s.eventId !== id)); evStls.forEach(s => sbDeleteRow("settlements", s.id)); } showUndoToast(ev.name + " deleted", { type: "event", exp: ev, splits: evSplits, settlements: evStls }); }} dm={dm} /></div>}
       {tab === "history" && <div className="pe"><CalendarView compact expenses={exAll} incomes={inc} refunds={settlementsInAsRefunds} transfers={tr} categories={cats.concat(isrc)} wallets={wallets} viewMonth={fm === "all" ? null : fm} onMonthChange={m => { if (fm !== "all" && fm !== m) { sFm(m); sHCalDay(null); } }} selectedDay={hCalDay} onDayClick={d => { sHCalDay(d); if (d) { const dm = d.slice(0, 7); if (fm !== "all" && fm !== dm) sFm(dm); if (typeof document !== "undefined") { const scrollToDay = () => { const el = document.querySelector(`[data-history-date="${d}"]`); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }; requestAnimationFrame(() => requestAnimationFrame(scrollToDay)); } } }} />{(() => { // Counts only the HIDDEN filters behind the Filter button. The search box is
 // right there on screen; counting it made "Filter 1" light up for a plain
@@ -4647,7 +4749,7 @@ const activeCount = [hMinAmt, hMaxAmt, hDateFrom, hDateTo, hType !== "all" ? "x"
     </div>}
 
     {streakOpen && <StreakSheet info={streakInfo} onNoSpend={markNoSpendToday} onClose={() => sStreakOpen(false)} dm={dm} />}
-    {wDelAsk && <ConfirmM title={`Remove ${wDelAsk.name}?`} body={WALLETS.some(d => d.id === wDelAsk.id) ? `${wDelAsk.name} is one of the built-in wallets. It has no transactions, so nothing changes in your history. You can add a wallet back any time from Settings.` : "It has no transactions, so nothing changes in your history."} confirmLabel="Remove" onConfirm={() => { const id = wDelAsk.id, name = wDelAsk.name; sWallets(p => p.filter(x => x.id !== id)); showT(`${name} removed`, "success"); }} onClose={() => sWDelAsk(null)} />}{delAsk && <ConfirmM title={delAsk.title} body={delAsk.body} confirmLabel="Delete" onConfirm={() => delItem(delAsk.id, delAsk.type)} onClose={() => sDelAsk(null)} />}{editTxTgt && <EditTxM item={editTxTgt.item} blockedReason={editTxTgt.blocked} categories={cats} incomeSources={isrc} wallets={wallets} onSave={editTx} onClose={() => sEditTxTgt(null)} />}
+    {wDelAsk && <ConfirmM title={`Remove ${wDelAsk.name}?`} body={WALLETS.some(d => d.id === wDelAsk.id) ? `${wDelAsk.name} is one of the built-in wallets. It has no transactions, so nothing changes in your history. You can add a wallet back any time from Settings.` : "It has no transactions, so nothing changes in your history."} confirmLabel="Remove" onConfirm={() => { const id = wDelAsk.id, name = wDelAsk.name; sWallets(p => p.filter(x => x.id !== id)); showT(`${name} removed`, "success"); }} onClose={() => sWDelAsk(null)} />}{delAsk && <ConfirmM title={delAsk.title} body={delAsk.body} confirmLabel="Delete" onConfirm={() => delItem(delAsk.id, delAsk.type)} onClose={() => sDelAsk(null)} />}{editTxTgt && <EditTxM item={editTxTgt.item} blockedReason={editTxTgt.blocked} amountLock={editTxTgt.amountLock} categories={cats} incomeSources={isrc} wallets={wallets} onSave={editTx} onClose={() => sEditTxTgt(null)} />}
     {calW && <CalM wallet={calW} currentBal={wBal[calW.id] || 0} onSave={(v, note) => handleCal(calW.id, v, note)} onViewLedger={() => { const wv = calW; sCalW(null); sLedgerW(wv); }} onClose={() => sCalW(null)} />}{recountW && <RecountM wallet={recountW} currentBal={wBal[recountW.id] || 0} onClose={() => sRecountW(null)} />}{ledgerW && (() => { const wid = ledgerW.id; const touches = (it) => it.type === "expense" ? (it.walletId || "upi_lite") === wid : it.type === "income" ? (it.walletId || "bank") === wid : it.type === "transfer" ? (it.fromWallet === wid || it.toWallet === wid) : it.type === "settlement" ? it.walletId === wid : false; const all = [...ex.map(e => ({ ...e, type: "expense" })), ...inc.map(i => ({ ...i, type: "income" })), ...tr.map(t => ({ ...t, type: "transfer" })), ...stl.map(s => ({ ...s, type: "settlement" }))].filter(touches).sort(historySortCompare); const labelFor = (it) => it.type === "expense" ? (cats.find(c => c.id === it.categoryId)?.name || recCats.find(c => c.id === it.categoryId)?.name || "Expense") : it.type === "income" ? (isrc.find(s => s.id === it.sourceId)?.name || "Income") : it.type === "transfer" ? (it.fromWallet === wid ? `Transfer → ${wallets.find(x => x.id === it.toWallet)?.name || "?"}` : `Transfer ← ${wallets.find(x => x.id === it.fromWallet)?.name || "?"}`) : (it.splitName ? `Settle · ${it.splitName}` : "Settlement"); const lastV = walletVerify[wid]?.last; const rowVerified = (it) => { if (!lastV) return false; const precise = it.created_at || it.createdAt || it.updated_at; if (precise) return new Date(precise).getTime() <= lastV.ts; if (!it.date) return false; return it.date <= lastV.date; }; const wD = (it) => { if (it.type === "expense") return (it.walletId || "upi_lite") === wid ? -it.amount : 0; if (it.type === "income") return (it.walletId || "bank") === wid ? it.amount : 0; if (it.type === "transfer") return it.fromWallet === wid ? -it.amount : it.toWallet === wid ? it.amount : 0; if (it.type === "settlement") return it.walletId === wid ? (it.direction === "owed" ? it.amount : -it.amount) : 0; return 0; }; const _txTs = (it) => { const t = it.created_at || it.createdAt || it.updated_at; return t ? new Date(t).getTime() : new Date(it.date + "T23:59:59").getTime(); }; const _cals = (calLog || []).filter(c => c.wId === wid); const _chrono = [...all].sort((a, b) => { const dd = new Date(a.date) - new Date(b.date); if (dd !== 0) return dd; return new Date(a.created_at || a.createdAt || a.updated_at || 0) - new Date(b.created_at || b.createdAt || b.updated_at || 0); }); const _afterById = {}; let _prefix = 0; _chrono.forEach(it => { const _fg = _cals.filter(c => c.ts > _txTs(it)).reduce((s, c) => s + (c.gap || 0), 0); _prefix += wD(it); _afterById[it.id] = (wsb[wid] || 0) - _fg + _prefix; }); const rows = all.map(it => { const d = wD(it); return { id: it.id, label: labelFor(it), date: it.date, note: dispNote(it.note), delta: roundMoney(d), after: roundMoney(_afterById[it.id] ?? 0), verified: rowVerified(it) }; }); const lastVerifyLabel = lastV ? dl(lastV.date) : null; return <LedgerM wallet={ledgerW} rows={rows} curBal={roundMoney(wBal[wid] || 0)} lastVerifyLabel={lastVerifyLabel} onReconcile={() => { const wv = ledgerW; sLedgerW(null); sCalW(wv); }} onClose={() => sLedgerW(null)} />; })()}
     {recEditId && (() => {
       const r = rec.find(x => x.id === recEditId);

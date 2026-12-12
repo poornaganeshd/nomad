@@ -25,10 +25,12 @@ const peopleSplits = (extra = []) => [
   ...extra,
 ];
 
-async function openSplitPicker(page) {
+// "With" is a row on the Log form that opens a bottom sheet holding the picker.
+async function openSplitPicker(page, amount) {
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("button", { name: /Split with friends/ }).click();
-  return page.getByPlaceholder(/Search or add a friend/);
+  if (amount) await page.getByLabel("Amount", { exact: true }).fill(amount);
+  await page.getByRole("button", { name: /^With/ }).click();
+  return page.getByRole("dialog").getByLabel("Search or add a friend", { exact: true });
 }
 
 // Suggestion chips carry the bare name as their whole label; the create chip is
@@ -118,18 +120,19 @@ test("split picker: a soft-deleted IOU stops suggesting its person", async ({ pa
 
 test("split picker: chosen people drive the share preview and the saved IOUs", async ({ page }) => {
   await gotoLocal(page, { splits: peopleSplits(), ...funded() });
-  const search = await openSplitPicker(page);
+  const search = await openSplitPicker(page, "300");
 
   await search.fill("arun");
   await search.press("Enter");
   await search.fill("rakesh");
   await search.press("Enter");
-  await page.locator("input[placeholder='0']").first().fill("300");
 
   await expect(page.getByText("₹300 ÷ 3 (you + 2) → each ₹100 · 2 IOUs on save")).toBeVisible();
-  await expect(page.getByText("Splitting with · 3")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
+  // The form's With row now sums the split up in one line.
+  await expect(page.getByText("Split with Arun & Rakesh · ₹100 each")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await page.getByRole("button", { name: /^Add Expense/ }).click();
   await expect.poll(async () => {
     const { splits = [] } = await readBackup(page);
     return splits.filter((s) => !s.settled && s.amount === 100).length;
@@ -154,7 +157,7 @@ test("new IOU: the name field is a ranked typeahead and a tap fills it", async (
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
 
   const name = page.getByPlaceholder("Friend's name");
   await name.fill("a");
@@ -174,7 +177,7 @@ test("new IOU: every person is offered as soon as the form opens", async ({ page
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
 
   // No typing, no Settled up list: every name is a chip, settled people included.
   for (const p of PEOPLE) await expect(page.getByRole("button", { name: `Use ${p}`, exact: true })).toHaveCount(1);
@@ -194,7 +197,7 @@ test("new IOU morph: the card fades as it scales, so closing leaves no blank pla
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  const newIou = page.getByRole("button", { name: /New IOU/ });
+  const newIou = page.getByRole("button", { name: "New IOU", exact: true });
   await newIou.click();
 
   // The card fades IN as it grows, so it starts translucent and settles at 1.
@@ -222,7 +225,7 @@ test("new IOU morph: reduced motion closes immediately", async ({ page }) => {
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
   await expect(morphCard(page)).toBeVisible();
 
   const t0 = Date.now();

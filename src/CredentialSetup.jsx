@@ -158,7 +158,6 @@ const STYLES = `
     box-shadow: 0 4px 16px rgba(124,74,42,0.38);
     transform: translateY(-1px);
   }
-  .ns-btn-primary:active { transform: scale(0.99); }
 
   .ns-btn-restore {
     width: 100%; padding: 13px;

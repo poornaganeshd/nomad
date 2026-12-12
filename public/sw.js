@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nomad-app-v13';
-const APP_SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png'];
+const CACHE_NAME = 'nomad-app-v14';
+const APP_SHELL = ['/', '/boot.js', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

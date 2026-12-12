@@ -49,7 +49,9 @@ test("an edit that would overdraw the wallet is refused and keeps the sheet open
   await expect.poll(async () => (await readBackup(page)).expenses?.[0]?.amount).toBe(1000);
 });
 
-test("a split expense sends you to its event instead of editing in place", async ({ page }) => {
+// An expense tagged with people on the Log form (not part of an event) stays
+// editable here, but its amount is locked: the IOUs were cut from it.
+test("a tagged expense edits in place with its amount locked", async ({ page }) => {
   const gid = "grp-1";
   await gotoLocal(page, {
     ...funded(),
@@ -60,8 +62,9 @@ test("a split expense sends you to its event instead of editing in place", async
   await page.getByRole("button", { name: "History" }).click();
   await page.getByRole("button", { name: "Edit" }).first().click();
 
-  await expect(page.getByText(/split with 1 person/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await expect(page.getByText(/Shared with 1 person, so the amount stays as it is/)).toBeVisible();
+  await expect(page.locator("input[type='number']").first()).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
 });
 
 test("a transfer is editable on both ends", async ({ page }) => {
