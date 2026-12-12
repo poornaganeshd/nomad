@@ -17,7 +17,7 @@ async function logWith(page, { amount, note, mode, person }) {
   await page.getByRole("button", { name: /^With/ }).click();
   const sheet = page.getByRole("dialog");
   await sheet.getByRole("radio", { name: mode }).click();
-  const search = sheet.getByPlaceholder(/Search or add a friend/);
+  const search = sheet.getByLabel("Search or add a friend", { exact: true });
   await search.fill(person);
   await search.press("Enter");
   await expect(sheet.getByRole("button", { name: `Remove ${person} from the split` })).toBeVisible();
@@ -34,6 +34,8 @@ test("sending someone money: the expense and their IOU are saved together, linke
   await page.getByRole("button", { name: /^Add Expense/ }).click();
   await expect(page.getByText("IOU added · Jayasoorya owes you ₹10")).toBeVisible();
 
+  // The local backup is written on a short debounce.
+  await expect.poll(async () => (await readBackup(page)).splits?.some((s) => s.name === "Jayasoorya")).toBe(true);
   const { expenses = [], splits = [] } = await readBackup(page);
   expect(expenses).toHaveLength(1);
   expect(expenses[0].amount).toBe(10);
@@ -57,6 +59,7 @@ test("they paid for you: an IOU you owe, and no expense or wallet change", async
   await page.getByRole("button", { name: /^Add IOU/ }).click();
   await expect(page.getByText("IOU added · you owe Arun ₹200")).toBeVisible();
 
+  await expect.poll(async () => (await readBackup(page)).splits?.some((s) => s.name === "Arun" && !s.settled)).toBe(true);
   const { expenses = [], splits = [] } = await readBackup(page);
   expect(expenses).toHaveLength(0);
   const iou = splits.find((s) => s.name === "Arun" && !s.settled);

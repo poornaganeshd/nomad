@@ -30,7 +30,7 @@ async function openSplitPicker(page, amount) {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   if (amount) await page.getByLabel("Amount", { exact: true }).fill(amount);
   await page.getByRole("button", { name: /^With/ }).click();
-  return page.getByRole("dialog").getByPlaceholder(/Search or add a friend/);
+  return page.getByRole("dialog").getByLabel("Search or add a friend", { exact: true });
 }
 
 // Suggestion chips carry the bare name as their whole label; the create chip is
@@ -157,7 +157,7 @@ test("new IOU: the name field is a ranked typeahead and a tap fills it", async (
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
 
   const name = page.getByPlaceholder("Friend's name");
   await name.fill("a");
@@ -177,7 +177,7 @@ test("new IOU: every person is offered as soon as the form opens", async ({ page
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
 
   // No typing, no Settled up list: every name is a chip, settled people included.
   for (const p of PEOPLE) await expect(page.getByRole("button", { name: `Use ${p}`, exact: true })).toHaveCount(1);
@@ -197,7 +197,7 @@ test("new IOU morph: the card fades as it scales, so closing leaves no blank pla
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  const newIou = page.getByRole("button", { name: /New IOU/ });
+  const newIou = page.getByRole("button", { name: "New IOU", exact: true });
   await newIou.click();
 
   // The card fades IN as it grows, so it starts translucent and settles at 1.
@@ -225,7 +225,7 @@ test("new IOU morph: reduced motion closes immediately", async ({ page }) => {
   await gotoLocal(page, { splits: peopleSplits() });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
-  await page.getByRole("button", { name: /New IOU/ }).click();
+  await page.getByRole("button", { name: "New IOU", exact: true }).click();
   await expect(morphCard(page)).toBeVisible();
 
   const t0 = Date.now();
