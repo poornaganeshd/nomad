@@ -72,10 +72,12 @@ test("receipts attach without Cloudinary, from camera, photos or a file", async 
     { name: "b.png", mimeType: "image/png", buffer: PNG },
   ]);
   await expect(page.getByRole("img", { name: "Receipt 2" })).toBeVisible();
-  await expect(page.getByText("Kept on this device", { exact: false })).toBeVisible();
+  await expect(page.getByText("2 of 5 attached · kept on this device", { exact: false })).toBeVisible();
   await page.getByLabel("Amount", { exact: true }).fill("120");
   await page.getByPlaceholder("Add a note…").fill("chemist");
-  await page.getByRole("img", { name: "Receipt 2" }).scrollIntoViewIfNeeded();
+  // Scrolled to the end, the save button sits below the receipts, not over them.
+  await page.mouse.wheel(0, 3000);
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/log-receipts.png` });
 
   await page.getByRole("button", { name: "Remove receipt 1" }).click();

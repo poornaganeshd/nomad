@@ -150,7 +150,7 @@ const ReceiptPicker = forwardRef(function ReceiptPicker({ cloudinaryEnabled = tr
     <div style={{ textAlign: "left" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 52, padding: "8px 14px", boxSizing: "border-box" }}>
         <span style={{ fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: "var(--text)", flexShrink: 0, flex: 1, minWidth: 0 }}>
-          Receipt{items.length > 0 && <span style={{ color: "var(--muted)", fontWeight: 600 }}> · {items.length}/{MAX}</span>}
+          Receipt
         </span>
         {canAdd ? <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <label style={src} aria-label="Take a photo of the receipt">
@@ -177,7 +177,7 @@ const ReceiptPicker = forwardRef(function ReceiptPicker({ cloudinaryEnabled = tr
               </div>
             ))}
           </div>
-          {!cloudinaryEnabled && <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", lineHeight: 1.4 }}>Kept on this device. Add Cloudinary in Settings to back receipts up.</div>}
+          <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", lineHeight: 1.4 }}>{items.length} of {MAX} attached{cloudinaryEnabled ? "" : " · kept on this device until Cloudinary is set up in Settings"}</div>
         </div>
       )}
     </div>
