@@ -64,8 +64,3 @@ jobs:
           name: log-screen-screenshots
           path: e2e-screens/
           if-no-files-found: ignore
-
-      # TEMP (removed before merge): print the screenshots so they can be read from the job log.
-      - name: Print screenshots (temporary)
-        if: always()
-        run: for f in e2e-screens/*.png; do echo "::group::SHOT $f"; echo "SHOTBEGIN $(basename $f)"; base64 -w0 "$f"; echo; echo "SHOTEND"; echo "::endgroup::"; done
