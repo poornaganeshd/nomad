@@ -177,7 +177,7 @@ const ReceiptPicker = forwardRef(function ReceiptPicker({ cloudinaryEnabled = tr
               </div>
             ))}
           </div>
-          <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", lineHeight: 1.4 }}>{items.length} of {MAX} attached{cloudinaryEnabled ? "" : " · kept on this device until Cloudinary is set up in Settings"}</div>
+          <div style={{ marginTop: 8, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", lineHeight: 1.4 }}>{items.length} of {MAX} attached{cloudinaryEnabled ? "" : " · saved on this device"}</div>
         </div>
       )}
     </div>
