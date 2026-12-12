@@ -202,3 +202,16 @@ export function splitBillRows({ items = [], total = 0, inrTotal = null, restCate
   const inrParts = distributeByWeights(inr, parts.map((p) => p.amount));
   return { ok: true, over: 0, rows: parts.map((p, i) => ({ ...p, amount: inrParts[i] })) };
 }
+
+// Text read from a PHOTO (tesseract) rather than a PDF. Its English model has
+// no ₹ glyph, so a printed "₹120" usually comes back with a look-alike glued to
+// the number ("%120", "X120", "Z120", "F120", "&120"). Strip those so the
+// amount reads as 120. A "2" is the other common misread, and it can't be told
+// apart from a real digit, so it is left alone (the form asks the user to check).
+export function cleanOcrText(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/(^|[\s:(])[%XxZzF&]\s?(?=\d)/g, "$1").replace(/[|]/g, " ").replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+}

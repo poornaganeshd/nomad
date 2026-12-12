@@ -221,15 +221,21 @@ People tagged in With get their IOUs against the same `groupId`. The arithmetic
 is `splitBillRows` in `src/receiptScan.js` (largest-remainder in paisa, FX
 converted to INR before splitting).
 
-**Read receipt** (under the receipt thumbnails) reads the text of an attached
-PDF or e-receipt with pdfjs and `parseReceiptText` fills the amount (the grand
-total, else the largest amount), the note (the merchant) when empty, the date
-(never a future one), and the items, which open in the Split bill sheet to be
-checked. Nothing is sent anywhere. A photo can't be read yet: the form says so
-and changes nothing, rather than guessing. Reading photos needs an on-device
-text reader, which is a new dependency and a CSP change, and waits on the
-owner's yes.
+**Read receipt** (under the receipt thumbnails) reads the attached receipts on
+the phone and fills the amount (the grand total, else the largest amount), the
+note (the merchant) when empty, the date (never a future one), and the items,
+which open in the Split bill sheet to be checked. A PDF or e-receipt is read
+from its text with pdfjs. A photo is read by tesseract.js (WebAssembly OCR) in
+a worker; its worker, core and English data are served from the app's own
+`/ocr/` path (`ocrAssets` in `vite.config.js` copies them out of
+node_modules), loaded only on the first photo read, and the language data is
+cached in IndexedDB after that. Nothing is sent anywhere. The button shows
+`Reading… N%` while it works. The English model has no ₹ glyph: `cleanOcrText`
+strips the usual look-alikes glued to an amount, but a ₹ read as "2" can't be
+told from a digit, which is why the form says to check before saving. The CSP
+carries `'wasm-unsafe-eval'` in `script-src` for this and nothing else.
 
 Guarded by `src/__tests__/receiptScan.test.js` and
 `e2e/37-split-bill-and-receipt-reader.spec.js` (which also saves
-`log-split-bill.png` and `log-receipt-read.png` to `e2e-screens/`).
+`log-split-bill.png`, `log-receipt-read.png` and `log-receipt-photo.png` to
+`e2e-screens/`), plus `src/__tests__/receiptOcr.test.js`.

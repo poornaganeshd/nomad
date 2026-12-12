@@ -124,3 +124,14 @@ describe("splitBillRows", () => {
     expect(itemsTotal([{ amount: "10.5" }, { amount: "" }, { amount: "abc" }, { amount: 4 }])).toBe(14.5);
   });
 });
+
+describe("cleanOcrText", () => {
+  it("drops a misread ₹ glued to an amount", async () => {
+    const { cleanOcrText } = await import("../receiptScan");
+    expect(cleanOcrText("Total %252.00\nTea X 40\nCoffee Z60")).toBe("Total 252.00\nTea 40\nCoffee 60");
+  });
+  it("leaves words and real digits alone", async () => {
+    const { cleanOcrText } = await import("../receiptScan");
+    expect(cleanOcrText("TAX 12.00\nBox 2\nFIX 3 pcs  45")).toBe("TAX 12.00\nBox 2\nFIX 3 pcs 45");
+  });
+});

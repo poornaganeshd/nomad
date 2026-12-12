@@ -183,7 +183,7 @@ const ReceiptPicker = forwardRef(function ReceiptPicker({ cloudinaryEnabled = tr
           <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)", lineHeight: 1.4 }}>{items.length} of {MAX} attached{cloudinaryEnabled ? "" : " · saved on this device"}</span>
             {/* Reads the receipt ON THE DEVICE and fills the amount, note, date and items. Nothing is sent anywhere. */}
-            {onScan && <button onClick={() => onScan(items.map(it => it.file))} disabled={scanning} style={{ ...src, borderColor: accent, color: accent, cursor: scanning ? "default" : "pointer", opacity: scanning ? 0.7 : 1 }}><ScanIco />{scanning ? "Reading…" : "Read receipt"}</button>}
+            {onScan && <button onClick={() => onScan(items.map(it => it.file))} disabled={scanning} style={{ ...src, borderColor: accent, color: accent, cursor: scanning ? "default" : "pointer", opacity: scanning ? 0.7 : 1 }}><ScanIco />{scanning ? (typeof scanning === "string" ? scanning : "Reading…") : "Read receipt"}</button>}
           </div>
         </div>
       )}

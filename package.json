@@ -18,12 +18,14 @@
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
     "@tabler/icons-react": "^3.44.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "date-fns": "^4.1.0",
     "nodemailer": "^9.0.3",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "recharts": "^3.8.1",
+    "tesseract.js": "^7.0.0",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

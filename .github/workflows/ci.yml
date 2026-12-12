@@ -64,3 +64,7 @@ jobs:
           name: log-screen-screenshots
           path: e2e-screens/
           if-no-files-found: ignore
+
+      - name: TEMP print screenshots
+        if: always()
+        run: for f in e2e-screens/log-receipt-photo.png; do echo "==SHOT $f"; base64 -w0 "$f"; echo; echo "==END"; done

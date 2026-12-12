@@ -125,11 +125,52 @@ test("Read receipt fills the amount, note, date and items from a PDF, on the dev
   await expect(page.getByText("3 items ·", { exact: false })).toBeVisible();
 });
 
-test("a photo can't be read yet, and the form says so instead of guessing", async ({ page }) => {
+// A receipt PHOTO, drawn on a canvas in the page: dark text on white, slightly
+// off-white paper, at roughly phone-photo size. Read by tesseract on the
+// device; the worker, core and language data come from the app's own /ocr/.
+async function receiptPhoto(page, lines) {
+  const b64 = await page.evaluate((ls) => {
+    const c = document.createElement("canvas");
+    c.width = 900; c.height = 140 + ls.length * 58;
+    const g = c.getContext("2d");
+    g.fillStyle = "#f7f5f0"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#1b1b1b"; g.font = "34px 'Courier New', monospace"; g.textBaseline = "top";
+    ls.forEach((l, i) => g.fillText(l, 50, 70 + i * 58));
+    return c.toDataURL("image/png").split(",")[1];
+  }, lines);
+  return Buffer.from(b64, "base64");
+}
+
+test("Read receipt reads a PHOTO on the device and fills the amount and items", async ({ page }) => {
+  test.setTimeout(120000);
+  await open(page);
+  const ocrHosts = new Set();
+  page.on("request", (r) => { if (/ocr|tesseract|traineddata/.test(r.url())) ocrHosts.add(new URL(r.url()).host); });
+  const png = await receiptPhoto(page, [
+    "ANAND BAKERY",
+    "Bread        1    45.00",
+    "Butter       1    60.00",
+    "Eggs         1    84.00",
+    "TOTAL            189.00",
+  ]);
+  await page.getByLabel("Choose receipt photos").locator("input").setInputFiles([{ name: "receipt.png", mimeType: "image/png", buffer: png }]);
+  await page.getByRole("button", { name: "Read receipt", exact: true }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByText("Split bill by category")).toBeVisible({ timeout: 90000 });
+  await expect(sheet.getByLabel("Item 3 amount", { exact: true })).toHaveValue("84");
+  await page.screenshot({ path: `${SHOTS}/log-receipt-photo.png` });
+  await sheet.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("189");
+  // Everything the reader needed came from this app, not a CDN.
+  expect([...ocrHosts].every((h) => h === new URL(page.url()).host)).toBe(true);
+});
+
+test("a photo with no readable text says so and changes nothing", async ({ page }) => {
+  test.setTimeout(120000);
   await open(page);
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
   await page.getByLabel("Choose receipt photos").locator("input").setInputFiles([{ name: "r.png", mimeType: "image/png", buffer: PNG }]);
   await page.getByRole("button", { name: "Read receipt", exact: true }).click();
-  await expect(page.getByText("Photos can't be read on this phone yet", { exact: false })).toBeVisible();
+  await expect(page.getByText("Couldn't read any text in that photo", { exact: false })).toBeVisible({ timeout: 90000 });
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("");
 });

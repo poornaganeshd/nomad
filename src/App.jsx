@@ -31,7 +31,8 @@ import { parseAmount, parseVoiceTx, parseBankCsv, parseUpiStatement, htmlStateme
 import { rankPeople, hasExactPerson, highlightParts, peopleFromSplits, sameName } from "./peopleSearch";
 import { matchesQuery, isAmountQuery, matchesMulti } from "./txSearch";
 import { extractPdfText, looksLikeText } from "./pdfText";
-import { parseReceiptText, splitBillRows, itemsTotal } from "./receiptScan";
+import { parseReceiptText, splitBillRows, itemsTotal, cleanOcrText } from "./receiptScan";
+import { readPhotosText } from "./receiptOcr";
 import { buildLedger, reconcile, statementClosingBalance, loadImportedRefs, saveImportedRefs } from "./bankReconcile";
 import { useLockBodyScroll } from "./scrollLock";
 import { fetchAllRows } from "./sbPaging";
@@ -1133,7 +1134,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
   // whatever the items don't cover — tax, delivery, things you didn't list —
   // saves as "Rest of the bill" in the form's category. An item's category is
   // derived from its name like the note's is, until you pick one (catId).
-  const [billItems, sBillItems] = useState([]), [itemCatFor, sItemCatFor] = useState(null), [scanning, sScanning] = useState(false);
+  const [billItems, sBillItems] = useState([]), [itemCatFor, sItemCatFor] = useState(null), [scanning, sScanning] = useState(false), [scanPct, sScanPct] = useState(null);
   const newItem = (name = "", amount = "") => ({ id: uid(), name, amount: amount === "" ? "" : String(amount), catId: null });
   const itemAuto = it => { const d = it.name.trim() ? decideCategory({ note: it.name, categories: cats, model: catModel, rules: autoRules, walletId: wid, amount: 0 }) : null; return d && d.status === "auto" ? d.categoryId : null; };
   const itemCat = it => it.catId || itemAuto(it);
@@ -1149,10 +1150,15 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
     sScanning(true);
     try {
       const pdfs = files.filter(f => f.type === "application/pdf");
-      const photos = files.length - pdfs.length;
+      const photos = files.filter(f => /^image\//.test(f.type || ""));
       let text = "";
       for (const f of pdfs) { const t = await extractPdfText(f, { maxPages: 6 }); if (looksLikeText(t)) text += (text ? "\n" : "") + t; }
-      if (!text) { showT(photos && !pdfs.length ? "Photos can't be read on this phone yet. Attach the PDF or e-receipt and tap Read receipt." : "Couldn't find any text in that file. It may be a scan; enter the amount yourself.", "error"); return; }
+      if (photos.length) {
+        sScanPct(0);
+        try { const t = cleanOcrText(await readPhotosText(photos, { onProgress: sScanPct })); if (t.trim()) text += (text ? "\n" : "") + t; }
+        catch { showT(navigator.onLine === false ? "The photo reader needs a connection the first time it's used. Try again online." : "Couldn't start the photo reader. Try again, or enter the amount yourself.", "error"); return; }
+      }
+      if (!text) { showT(photos.length ? "Couldn't read any text in that photo. Try a sharper, well-lit shot, flat and filling the frame." : "Couldn't find any text in that file. It may be a scan; enter the amount yourself.", "error"); return; }
       const r = parseReceiptText(text, { today: localDateKey() });
       const filled = [];
       if (r.total) { sAmt(String(r.total)); setFxCur("INR"); filled.push(fmt(r.total)); }
@@ -1161,7 +1167,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       if (r.items.length >= 2) { sBillItems(r.items.map(it => newItem(it.name, it.amount))); sSheet("items"); filled.push(`${r.items.length} items`); }
       showT(filled.length ? `Read: ${filled.join(" · ")}. Check it before saving.` : "Couldn't find an amount on that receipt.", filled.length ? "success" : "error");
     } finally {
-      sScanning(false);
+      sScanning(false); sScanPct(null);
     }
   };
   // `live` drops a response that lands after the currency or date changed.
@@ -1485,7 +1491,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
         </div>
 
         {/* RECEIPT — always here, with or without Cloudinary (a local copy is kept without it) */}
-        {!theyPaid && <div style={{ ...card, marginBottom: 14, overflow: "hidden" }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} onScan={isExp ? scanReceipt : null} scanning={scanning} accent={tc} /></div>}
+        {!theyPaid && <div style={{ ...card, marginBottom: 14, overflow: "hidden" }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} onScan={isExp ? scanReceipt : null} scanning={scanning ? (scanPct != null ? `Reading… ${scanPct}%` : true) : false} accent={tc} /></div>}
         {/* SAVE — stays in reach above the tab bar */}
         <div style={{ position: "sticky", bottom: "calc(88px + env(safe-area-inset-bottom, 0px))", zIndex: 5 }}>
           <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(theyPaid ? SPL_A : tc, 0.6) : theyPaid ? SPL : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(theyPaid ? SPL_A : tc, 0.4)}` }}>
