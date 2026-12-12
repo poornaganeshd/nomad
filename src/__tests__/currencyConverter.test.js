@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { getExchangeRate, saveCurrencyMeta, getCurrencyMeta, getRateMeta } from '../currencyConverter.js';
+import { getExchangeRate, saveCurrencyMeta, getCurrencyMeta, getRateMeta, isFresh } from '../currencyConverter.js';
 
 const RATE_CACHE_KEY = 'nomad-fx-rates';
 const META_KEY = 'nomad-currency-meta';
@@ -140,7 +140,8 @@ describe('getExchangeRate', () => {
   it('in-flight dedup cleans up on failure so retry is possible', async () => {
     global.fetch = vi.fn()
       .mockRejectedValueOnce(new Error('network down')) // first call: every one of
-      .mockRejectedValueOnce(new Error('network down')) // the four sources fails
+      .mockRejectedValueOnce(new Error('network down')) // the five sources fails
+      .mockRejectedValueOnce(new Error('network down'))
       .mockRejectedValueOnce(new Error('network down'))
       .mockRejectedValueOnce(new Error('network down'))
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rates: { INR: 95 } }) }); // retry: primary succeeds
@@ -165,9 +166,10 @@ describe('getExchangeRate (historical date)', () => {
   it('fetches the rate AS OF a past date and caches it under a composite key', async () => {
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ usd: { inr: 80.5 }, date: '2024-01-15' }),
+      json: async () => ({ amount: 1, base: 'USD', date: '2024-01-15', rates: { INR: 80.5 } }),
     });
     const rate = await getExchangeRate('USD', '2024-01-15');
+    expect(global.fetch.mock.calls[0][0]).toContain('api.frankfurter.dev/v1/2024-01-15');
     expect(rate).toBe(80.5);
     const cached = JSON.parse(localStorage.getItem(RATE_CACHE_KEY));
     expect(cached['USD@2024-01-15'].rate).toBe(80.5);
@@ -192,10 +194,58 @@ describe('getExchangeRate (historical date)', () => {
 
   it('falls back to the live rate when every historical source is unavailable', async () => {
     global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false }) // historical: ECB via Frankfurter
       .mockResolvedValueOnce({ ok: false }) // historical: jsdelivr dated
       .mockResolvedValueOnce({ ok: false }) // historical: fxratesapi historical
       .mockResolvedValueOnce({ ok: true, json: async () => ({ rates: { INR: 84 } }) }); // live primary
     expect(await getExchangeRate('USD', '2024-01-15')).toBe(84);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Freshness: a days-old snapshot no longer wins just because it answered first
+// ---------------------------------------------------------------------------
+describe('getExchangeRate (freshness)', () => {
+  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+  it('skips a stale first source and takes the fresh one behind it', async () => {
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ date: daysAgo(9), rates: { INR: 80 } }) }) // stale snapshot
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ date: daysAgo(0), rates: { INR: 85.2 } }) }); // ECB today
+    expect(await getExchangeRate('USD')).toBe(85.2);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a working-day reading over a weekend', async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ date: daysAgo(2), rates: { INR: 85 } }) });
+    expect(await getExchangeRate('USD')).toBe(85);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('when nobody is fresh, uses the NEWEST reading and records its date', async () => {
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ date: daysAgo(20), rates: { INR: 79 } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ date: daysAgo(6), rates: { INR: 84 } }) })
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: false });
+    expect(await getExchangeRate('USD')).toBe(84);
+    expect(getRateMeta('USD').date).toBe(daysAgo(6));
+  });
+
+  it('isFresh: undated is trusted, a past date compares with that date', () => {
+    expect(isFresh(null)).toBe(true);
+    expect(isFresh(daysAgo(1))).toBe(true);
+    expect(isFresh(daysAgo(10))).toBe(false);
+    expect(isFresh('2024-01-12', '2024-01-15')).toBe(true);
+    expect(isFresh('2023-12-01', '2024-01-15')).toBe(false);
+  });
+
+  it('ignores a zero or negative rate', async () => {
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rates: { INR: 0 } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rates: { INR: 86 } }) });
+    expect(await getExchangeRate('USD')).toBe(86);
   });
 });
 

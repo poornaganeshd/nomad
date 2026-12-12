@@ -397,7 +397,7 @@ export const pendingIouNet = (splits, settlements) => {
 export const walletDeltas = (item) => {
   if (!item) return {};
   const amt = Number(item.amount) || 0;
-  if (item.type === "expense") return { [item.walletId || "upi_lite"]: -amt };
+  if (item.type === "expense") return isOffWallet(item.walletId) ? {} : { [item.walletId || "upi_lite"]: -amt };
   if (item.type === "income") return { [item.walletId || "bank"]: amt };
   if (item.type === "transfer") {
     const out = {};
@@ -424,6 +424,17 @@ export const projectedBalances = (balances, before, after) => {
   return out;
 };
 
+// Loose cash you spent without tracking which wallet it came from (the Add
+// form's "Untracked" switch). It is real spending — every spend total, budget
+// and category share counts it — but it moves NO wallet balance, because you
+// don't know which balance to move. Same mechanism as "__tracked__": a walletId
+// no real wallet has, which every balance path skips because it only
+// accumulates into wallets that exist.
+export const UNTRACKED_WALLET = "__untracked__";
+// Neither placeholder is a wallet: no balance, nothing to overdraw, and not
+// evidence of which wallet you usually pay from.
+export const isOffWallet = (wid) => wid === "__tracked__" || wid === UNTRACKED_WALLET;
+
 // The first wallet an edit would push negative, or null when it is affordable.
 // "__tracked__" is a placeholder for a group expense someone else paid — it is
 // not a real wallet and has no balance to overdraw.
@@ -436,7 +447,7 @@ export const projectedBalances = (balances, before, after) => {
 export const overdrawnBy = (balances, before, after, wallets = []) => {
   const projected = projectedBalances(balances, before, after);
   for (const [wid, bal] of Object.entries(projected)) {
-    if (wid === "__tracked__") continue;
+    if (isOffWallet(wid)) continue;
     const now = roundMoney(Number(balances?.[wid]) || 0);
     if (bal < -0.005 && bal < now - 0.005) return { walletId: wid, shortBy: roundMoney(-bal), name: (wallets.find(w => w.id === wid) || {}).name || wid };
   }

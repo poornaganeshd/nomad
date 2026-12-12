@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoLocal, dismissBanner, makeExpense, funded, readBackup } from "./helpers.js";
+import { gotoLocal, dismissBanner, makeExpense, funded, readBackup, deleteFromHistory } from "./helpers.js";
 
 const iso = (d) => d.toISOString().slice(0, 10);
 const today = new Date();
@@ -25,7 +25,7 @@ test("undo of a group expense brings its IOUs back, not just the expense", async
   await expect(page.getByText("Dinner", { exact: false }).first()).toBeVisible();
 
   // Delete the group expense — its IOUs go with it.
-  await page.getByRole("button", { name: "✕", exact: true }).first().click();
+  await deleteFromHistory(page, { first: true });
   await expect(page.getByText("Expense deleted", { exact: false })).toBeVisible();
   await expect.poll(async () => (await readBackup(page)).splits?.length ?? -1).toBe(0);
 

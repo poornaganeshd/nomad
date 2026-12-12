@@ -1,8 +1,8 @@
 // bankReconcile.js — deterministic bank-statement ↔ NOMAD reconciliation.
 //
 // Pure matching logic extracted from the UI so it can be unit-tested without
-// the App.jsx monolith (see bankReconcile.test.js). The AI `reconcile` mode in
-// api/ai-analyze.ts only ever sees the leftovers this module can't match.
+// the App.jsx monolith (see bankReconcile.test.js). Everything here runs on the
+// device; nothing is sent to a server.
 //
 // Flow: parseBankCsv rows + NOMAD state → buildLedger (one debit/credit view of
 // everything that touched the statement's wallet) → reconcile (greedy nearest-

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { walletDeltas, projectedBalances, overdrawnBy, roundMoney, expenseIouPlan, sameIouPlan } from '../financeUtils.js';
+import { walletDeltas, UNTRACKED_WALLET, isOffWallet, projectedBalances, overdrawnBy, roundMoney, expenseIouPlan, sameIouPlan } from '../financeUtils.js';
 
 // History was delete-only: fixing a wrong amount meant deleting and re-typing,
 // which loses the row's created_at (it jumps to the top of history and out of
@@ -32,7 +32,7 @@ describe('walletDeltas — one rule for what a row does to a wallet', () => {
   });
 
   it('a tracked group expense touches no real wallet', () => {
-    expect(walletDeltas({ type: 'expense', amount: 500, walletId: '__tracked__' })).toEqual({ __tracked__: -500 });
+    expect(walletDeltas({ type: 'expense', amount: 500, walletId: '__tracked__' })).toEqual({});
   });
 });
 
@@ -127,5 +127,22 @@ describe('expenseIouPlan / sameIouPlan — event expense edits keep their IOUs',
   });
   it('soft-deleted IOUs are not live', () => {
     expect(sameIouPlan([{ name: 'A', amount: 1, direction: 'owed', deleted_at: 'x' }], [])).toBe(true);
+  });
+});
+
+describe('untracked loose cash', () => {
+  it('moves no wallet', () => {
+    expect(walletDeltas({ type: 'expense', amount: 250, walletId: UNTRACKED_WALLET })).toEqual({});
+    expect(isOffWallet(UNTRACKED_WALLET)).toBe(true);
+    expect(isOffWallet('__tracked__')).toBe(true);
+    expect(isOffWallet('bank')).toBe(false);
+  });
+  it('an edit of an untracked row can never overdraw', () => {
+    const row = { type: 'expense', amount: 250, walletId: UNTRACKED_WALLET };
+    expect(overdrawnBy({ bank: 0 }, row, { ...row, amount: 9000 })).toBeNull();
+  });
+  it('moving it onto a real wallet is checked against that wallet', () => {
+    const row = { type: 'expense', amount: 250, walletId: UNTRACKED_WALLET };
+    expect(overdrawnBy({ bank: 100 }, row, { ...row, walletId: 'bank' })).toMatchObject({ walletId: 'bank', shortBy: 150 });
   });
 });

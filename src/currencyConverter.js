@@ -20,17 +20,29 @@ const isHistorical = (date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/
 // Rate sources, FRESHEST FIRST — tried in order until one returns a usable INR
 // rate, so a flaky/rate-limited primary degrades gracefully to the next:
 //   1. fxratesapi  — real-time mid-market (intraday, closest to Google), no key
-//   2. open.er-api — current-DAY rate, very reliable, no key
-//   3/4. fawazahmed0 mirrors — daily reference dataset, last-resort fallback
+//   2. Frankfurter — the European Central Bank's official daily reference rate,
+//      published every working day around 16:00 CET; keyless and very reliable,
+//      but only ~30 major currencies (USD, EUR, GBP, JPY, SGD, THB and the like)
+//   3. open.er-api — current-DAY rate, very reliable, no key
+//   4/5. fawazahmed0 mirrors — daily reference dataset, last-resort fallback
+// A source only WINS if its reading is fresh (see isFresh): a free tier that
+// answers with a days-old snapshot no longer beats a newer source behind it.
+// If nobody is fresh, the newest reading seen is used, and its date is shown.
 // The earlier setup queried only the fawazahmed0 mirrors, which publish once a
 // day and lagged ~1 day behind ("yesterday's rate"). `parse(json, lower)` returns
 // { rate, date } or null; `date` is a YYYY-MM-DD stamp for the "as of" label.
 // NOTE: any new host here must ALSO be added to connect-src in vercel.json (CSP),
 // or the production build will block the request.
+const ecbParse = (d, lower, date) => { const r = d?.rates?.INR; return (typeof r === "number" && r > 0) ? { rate: r, date: d?.date || date || null } : null; };
+
 const SOURCES = [
   {
     url: (lower, upper) => `https://api.fxratesapi.com/latest?base=${upper}&currencies=INR`,
     parse: (d) => { const r = d?.rates?.INR; if (typeof r !== "number") return null; return { rate: r, date: d.timestamp ? new Date(d.timestamp * 1000).toISOString().slice(0, 10) : (d.date || null) }; },
+  },
+  {
+    url: (lower, upper) => `https://api.frankfurter.dev/v1/latest?base=${upper}&symbols=INR`,
+    parse: ecbParse,
   },
   {
     url: (lower, upper) => `https://open.er-api.com/v6/latest/${upper}`,
@@ -52,6 +64,12 @@ const SOURCES = [
 // introduced. Tried before falling back to the live chain, so a missing
 // historical reading degrades to today's rate rather than blocking logging.
 const HIST_SOURCES = [
+  {
+    // ECB official reference rate for that day (a weekend or holiday answers
+    // with the last working day before it, which is the rate that applied)
+    url: (lower, upper, date) => `https://api.frankfurter.dev/v1/${date}?base=${upper}&symbols=INR`,
+    parse: ecbParse,
+  },
   {
     // fawazahmed0 dated dataset (keyless daily reference, deep history)
     url: (lower, upper, date) => `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/${lower}.json`,
@@ -87,22 +105,55 @@ function saveRateCache(currency, rate, date) {
   } catch { /* quota or serialization failure — non-fatal */ }
 }
 
-// Try each source in order; the first usable { rate, date } wins. Returns null
-// only if EVERY source fails (network error, non-OK response, or missing INR).
+// How old a LIVE reading may be and still count as current. Three days covers
+// a weekend plus a holiday for the once-a-working-day feeds (ECB, the daily
+// datasets) without accepting a snapshot that has stopped updating.
+const FRESH_DAYS = 3;
+const dayNum = (key) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || ""); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null; };
+// A reading with no date is taken on trust (some sources omit it); a dated one
+// must be within FRESH_DAYS of today. For a past date, "fresh" means the reading
+// is for that day or the working days just before it.
+export function isFresh(readingDate, wantDate) {
+  const got = dayNum(readingDate);
+  if (got === null) return true;
+  const want = dayNum(isHistorical(wantDate) ? wantDate : todayKey());
+  return want - got <= FRESH_DAYS;
+}
+const newer = (a, b) => (dayNum(a?.date) ?? -Infinity) > (dayNum(b?.date) ?? -Infinity);
+
+// Each request gets 6s; a source that hangs must not stall the whole chain.
+async function fetchWithTimeout(url) {
+  if (typeof AbortController === "undefined") return fetch(url);
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try { return await fetch(url, { signal: ctl.signal }); } finally { clearTimeout(t); }
+}
+
+// Try each source in order; the first FRESH { rate, date } wins. A stale reading
+// is kept as a fallback and the chain goes on; if no source is fresh, the newest
+// reading seen is returned. Returns null only if EVERY source fails.
 async function fetchRate(lower, upper, date) {
   // Past date → try the dated sources first, then fall back to the live chain so
   // a missing historical reading never blocks logging. Today/blank → live only.
-  const chain = isHistorical(date) ? [...HIST_SOURCES, ...SOURCES] : SOURCES;
-  for (const src of chain) {
+  const historical = isHistorical(date);
+  const chain = historical ? [...HIST_SOURCES, ...SOURCES] : SOURCES;
+  let best = null;
+  for (let i = 0; i < chain.length; i++) {
+    const src = chain[i];
+    const isHist = historical && i < HIST_SOURCES.length;
     try {
-      const res = await fetch(src.url(lower, upper, date));
+      const res = await fetchWithTimeout(src.url(lower, upper, date));
       if (!res || !res.ok) continue;
       const data = await res.json();
       const parsed = src.parse(data, lower, date);
-      if (parsed && typeof parsed.rate === "number") return parsed;
-    } catch { /* network/parse failure — fall through to the next source */ }
+      if (!parsed || typeof parsed.rate !== "number" || !(parsed.rate > 0)) continue;
+      // A dated reading answers its own date; once we fall back to the live
+      // chain for a past date, a current rate is the best that is left.
+      if (isFresh(parsed.date, isHist ? date : undefined)) return parsed;
+      if (!best || newer(parsed, best)) best = parsed;
+    } catch { /* network/parse/timeout failure — fall through to the next source */ }
   }
-  return null;
+  return best;
 }
 
 const inFlight = new Map();

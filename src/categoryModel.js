@@ -221,7 +221,7 @@ export const learn = (model, { note, categoryId, walletId, amount, weight = 1, w
   }
   // "__tracked__" is a group expense someone else paid — the wallet is a
   // placeholder, not a choice, so it is not evidence about anything.
-  if (walletId && walletId !== "__tracked__") {
+  if (walletId && walletId !== "__tracked__" && walletId !== "__untracked__") {
     wallets[walletId] = { ...(wallets[walletId] || {}) };
     bump(wallets, walletId, categoryId, w);
   }
@@ -321,7 +321,7 @@ export const buildFromHistory = (expenses, { todayKey = localDateKey(), validCat
     const w = Math.pow(DAILY_DECAY, age);
     if (!(w > 0.01)) continue;
     for (const t of tokenize(e.note)) bump(tokens, t, e.categoryId, w);
-    if (e.walletId && e.walletId !== "__tracked__") bump(wallets, e.walletId, e.categoryId, w);
+    if (e.walletId && e.walletId !== "__tracked__" && e.walletId !== "__untracked__") bump(wallets, e.walletId, e.categoryId, w);
     const b = amountBucket(e.amount);
     if (b) bump(buckets, b, e.categoryId, w);
   }

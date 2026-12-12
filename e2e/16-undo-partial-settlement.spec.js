@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoLocal, dismissBanner, readBackup } from "./helpers.js";
+import { gotoLocal, dismissBanner, readBackup, deleteFromHistory } from "./helpers.js";
 
 // Deleting a settlement and then hitting UNDO used to mark the linked IOU
 // `settled: true` unconditionally. For a PARTIAL payment (₹240 against a ₹300
@@ -27,7 +27,7 @@ async function deleteThenUndo(page) {
   await dismissBanner(page);
   await expect(page.getByText("Paid Rakesh")).toBeVisible();
 
-  await page.getByRole("button", { name: "✕", exact: true }).click();
+  await deleteFromHistory(page);
   await expect.poll(() => stlCount(page), { timeout: 5000 }).toBe(0);
 
   await page.getByRole("button", { name: "UNDO", exact: true }).click();
@@ -71,7 +71,7 @@ test("deleting the payment on a written-off IOU reopens it, rather than writing 
   });
   await page.getByRole("button", { name: "History", exact: true }).click();
   await dismissBanner(page);
-  await page.getByRole("button", { name: "✕", exact: true }).click();
+  await deleteFromHistory(page);
   await expect.poll(() => stlCount(page), { timeout: 5000 }).toBe(0);
 
   const split = splitById(await readBackup(page), "e2e-iou");

@@ -25,8 +25,9 @@ describe('the bin works with no server at all', () => {
   });
 
   it('lists newest first', () => {
-    putTrash(localStorage, 'expenses', row('old'), Date.parse('2026-09-01T00:00:00Z'));
-    putTrash(localStorage, 'expenses', row('new'), Date.parse('2026-09-10T00:00:00Z'));
+    // Relative to now: fixed dates aged out of the 30-day bin and got purged.
+    putTrash(localStorage, 'expenses', row('old'), Date.now() - 5 * 86400000);
+    putTrash(localStorage, 'expenses', row('new'), Date.now() - 1 * 86400000);
     expect(listTrash(localStorage).map(i => i.id)).toEqual(['new', 'old']);
   });
 });

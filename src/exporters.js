@@ -94,7 +94,7 @@ export const periodTotals = ({ expenses = [], incomes = [], settlements = [] } =
  *     spending; it now says who paid.
  */
 export function buildFlatCsv({ expenses = [], incomes = [], transfers = [], settlements = [], wallets = [], categories = [], sources = [] } = {}) {
-  const w = (id) => nameOf(wallets, id, id);
+  const w = (id) => id === "__untracked__" ? "(untracked cash)" : nameOf(wallets, id, id);
   const cell = (v) => {
     let t = String(v ?? "");
     if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
@@ -119,7 +119,7 @@ export function buildFlatCsv({ expenses = [], incomes = [], transfers = [], sett
  * same shape.
  */
 export function buildWorkbook({ expenses = [], incomes = [], transfers = [], settlements = [], splits = [], wallets = [], categories = [], sources = [], events = [], balances = {}, from = null, to = null, today = "" } = {}) {
-  const w = (id) => nameOf(wallets, id, id);
+  const w = (id) => id === "__untracked__" ? "(untracked cash)" : nameOf(wallets, id, id);
   const c = (id) => nameOf(categories, id, id);
   const s = (id) => nameOf(sources, id, id);
   const ev = (id) => (id ? nameOf(events, id, "") : "");
@@ -182,7 +182,7 @@ ${sheets.join("\n")}
  * browser's print dialog produces the PDF without shipping a PDF writer.
  */
 export function buildStatementHtml({ expenses = [], incomes = [], transfers = [], settlements = [], wallets = [], categories = [], sources = [], balances = {}, from = null, to = null, today = "", periodLabel = "All time", currency = "₹" } = {}) {
-  const w = (id) => nameOf(wallets, id, id);
+  const w = (id) => id === "__untracked__" ? "(untracked cash)" : nameOf(wallets, id, id);
   // Sign before the symbol: an overdrawn wallet read "₹-500".
   const money = (n) => { const v = r2(n); return `${v < 0 ? "−" : ""}${currency}${Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`; };
   const ex = inPeriod(expenses, from, to);
