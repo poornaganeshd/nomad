@@ -7,7 +7,7 @@
  * reloading rather than using a fixed timeout.
  */
 import { test, expect } from "@playwright/test";
-import { gotoLocal, dismissBanner, readBackup, makeExpense, funded } from "./helpers.js";
+import { gotoLocal, dismissBanner, readBackup, makeExpense, funded, deleteFromHistory } from "./helpers.js";
 
 async function reloadAndWait(page) {
   await page.reload();
@@ -20,7 +20,7 @@ test("deleted expense does not reappear after reload", async ({ page }) => {
   await dismissBanner(page);
   await expect(page.getByText("Test lunch")).toBeVisible({ timeout: 5000 });
 
-  await page.getByRole("button", { name: "✕", exact: true }).click();
+  await deleteFromHistory(page);
   // Wait until the delete is flushed to the local backup before reloading
   await expect.poll(async () => (await readBackup(page)).expenses?.length ?? 0).toBe(0);
 

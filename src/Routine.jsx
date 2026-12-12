@@ -2,9 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { calcSleepDuration, fmtSleep } from './routineSleep';
 import { sendSupabaseRequest } from './offlineSync';
 import { getCredentials as _getCreds } from './credentials';
-import { analyzeFood, foodResultToText, foodResultToMacroString } from './foodVision';
 import { IconFlameFilled, IconDropletFilled, IconCalendarMonth, IconCircleCheckFilled, IconMoodHappyFilled, IconMoodNeutralFilled, IconMoodSadFilled, IconMoodAngryFilled, IconBedFilled, IconMoonFilled, IconCameraFilled, IconCalendarWeek, IconPhotoPlus } from '@tabler/icons-react';
-import { Camera, Leaf, Robot } from "@phosphor-icons/react";
+import { Leaf } from "@phosphor-icons/react";
 import { hapticSelection, hapticsEnabled, setHapticsEnabled } from './haptics';
 import { tint } from "./tint";
 
@@ -1910,7 +1909,7 @@ const EodCard = ({ day, config }) => {
 /* ============================================================
    FOOD SCREEN
    ============================================================ */
-const FoodScreen = ({ day, update, config, onComplete, streak, showToast = () => {} }) => {
+const FoodScreen = ({ day, update, config, onComplete, streak }) => {
     const waterPts = Array.from({ length: Math.round(config.waterTarget / 0.5) }, (_, i) => (i + 1) * 0.5);
     const mwL = effectiveMorningWater(day);
     const foodLog = migrateFreeFoodLog(day.freeFoodLog);
@@ -1926,35 +1925,13 @@ const FoodScreen = ({ day, update, config, onComplete, streak, showToast = () =>
     const [logTag, setLogTag] = useState('breakfast');
     const LOG_TAGS = ['breakfast', 'lunch', 'dinner', 'snack', 'other'];
 
-    // AI photo analysis state
-    const [analyzing, setAnalyzing] = useState(false);
-    const [aiMacros, setAiMacros] = useState(null); // { calories, protein_g, carbs_g, fat_g, confidence }
-    const [pickerOpen, setPickerOpen] = useState(false);
-    const cameraInputRef = useRef(null);
-    const galleryInputRef = useRef(null);
-
-    const analyzePhoto = async (file) => {
-        setAnalyzing(true);
-        setAiMacros(null);
-        try {
-            const result = await analyzeFood(file);
-            setLogInput(foodResultToText(result));
-            setAiMacros({ calories: result.calories, protein_g: result.protein_g, carbs_g: result.carbs_g, fat_g: result.fat_g, confidence: result.confidence, aiAnalyzed: true });
-        } catch (e) {
-            showToast(e.message || 'Photo analysis failed — enter manually', 'error');
-        } finally {
-            setAnalyzing(false);
-        }
-    };
-
     const addEntry = () => {
         const t = logInput.trim();
         if (!t) return;
         haptic();
-        const entry = aiMacros ? { text: t, tag: logTag, ...aiMacros } : { text: t, tag: logTag };
+        const entry = { text: t, tag: logTag };
         update(d => ({ freeFoodLog: [...migrateFreeFoodLog(d.freeFoodLog), entry] }));
         setLogInput('');
-        setAiMacros(null);
     };
 
     const removeEntry = (i) => {
@@ -2127,43 +2104,17 @@ const FoodScreen = ({ day, update, config, onComplete, streak, showToast = () =>
                             </div>
                         ))}
                     </div>
-                    {/* Hidden camera + gallery file inputs */}
-                    <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) analyzePhoto(f); e.target.value = ''; }} />
-                    <input ref={galleryInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) analyzePhoto(f); e.target.value = ''; }} />
                     <div style={{ display: 'flex', gap: 8 }}>
                         <input
                             className="inp"
                             placeholder="What did you eat?"
                             value={logInput}
-                            onChange={(e) => { setLogInput(e.target.value); if (!e.target.value) setAiMacros(null); }}
+                            onChange={(e) => setLogInput(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') addEntry(); }}
                             style={{ flex: 1 }}
                         />
-                        <div style={{ position: 'relative', flexShrink: 0 }}>
-                            <button
-                                style={{ width: 38, height: 38, marginTop: 0, borderRadius: 10, border: '1.5px solid var(--bd)', background: analyzing ? 'var(--sf)' : 'var(--bg)', cursor: analyzing ? 'default' : 'pointer', fontSize: 18, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                onClick={() => { if (!analyzing) setPickerOpen(o => !o); }}
-                                title="Analyse food photo"
-                            >{analyzing ? '⏳' : <Camera size={18} />}</button>
-                            {pickerOpen && !analyzing && (
-                                <>
-                                    <div onClick={() => setPickerOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 9 }} />
-                                    <div style={{ position: 'absolute', bottom: 'calc(100% + 6px)', right: 0, background: 'var(--bg)', border: '1.5px solid var(--bd)', borderRadius: 12, boxShadow: '0 6px 16px rgba(0,0,0,0.18)', padding: 6, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 170, zIndex: 10 }}>
-                                        <button style={{ padding: '9px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: 'var(--tx)', display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { setPickerOpen(false); cameraInputRef.current?.click(); }}><IconCameraFilled size={14} color="var(--tx)" />Take Photo</button>
-                                        <button style={{ padding: '9px 12px', borderRadius: 8, border: 'none', background: 'transparent', textAlign: 'left', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: 'var(--tx)', display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { setPickerOpen(false); galleryInputRef.current?.click(); }}><IconPhotoPlus size={14} color="var(--tx)" />Choose from Gallery</button>
-                                    </div>
-                                </>
-                            )}
-                        </div>
                         <button className="btn green" style={{ width: 'auto', marginTop: 0, padding: '0 16px', fontSize: 13 }} onClick={addEntry}>Add</button>
                     </div>
-                    {/* AI macro preview — shown after photo analysis, before user taps Add */}
-                    {aiMacros && (
-                        <div style={{ marginTop: 8, padding: '7px 10px', borderRadius: 8, background: 'var(--green-sf)', border: '1px solid var(--green)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <span style={{ fontSize: 11, color: 'var(--green-deep)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}><Robot size={12} />{foodResultToMacroString(aiMacros)}</span>
-                            <span style={{ fontSize: 10, color: aiMacros.confidence === 'low' ? '#e07800' : 'var(--green-deep)', background: aiMacros.confidence === 'low' ? '#fff3e0' : 'rgba(255,255,255,0.55)', borderRadius: 6, padding: '2px 6px', fontWeight: 700 }}>{aiMacros.confidence}</span>
-                        </div>
-                    )}
                     {foodLog.length > 0 && (
                         <div className="free-list" style={{ marginTop: 12 }}>
                             {foodLog.map((entry, i) => (
@@ -3508,7 +3459,7 @@ export default function RoutineApp({ darkMode = false, onTabChange }) {
     return (
         <div id="nomad-routine">
             <div className="app" data-tab={activeTab}>
-                {activeTab === 'food' && <FoodScreen day={day} update={updateDay} config={config} onComplete={onComplete} streak={foodStreak} showToast={showToast} />}
+                {activeTab === 'food' && <FoodScreen day={day} update={updateDay} config={config} onComplete={onComplete} streak={foodStreak} />}
                 {activeTab === 'skin' && <SkinScreen day={day} update={updateDay} config={config} onComplete={onComplete} streak={skinStreak} />}
                 {activeTab === 'log' && <LogScreen allData={allData} config={config} />}
                 {activeTab === 'settings' && <SettingsScreen config={config} setConfig={setConfig} allData={allData} setAllData={setAllData} showToast={showToast} localModRef={localModRef} configModRef={configModRef} prevAllDataRef={prevAllDataRef} />}

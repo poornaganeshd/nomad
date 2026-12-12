@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo, useRef, useCallback, memo, Fragment, lazy, Suspense } from "react";
-import { FilmSlate, ForkKnife, Airplane, GameController, ShoppingCart, MusicNote, Trophy, Confetti, BookOpen, Briefcase, Warning, Wallet, Target, Lightning, Envelope, Sparkle, Lightbulb, ClipboardText, Timer, HandWaving, Robot, Receipt, FilePdf, Trash, Moon, Sun, Scales, Gear, PushPin, Hash, Microphone, CheckCircle, ArrowsLeftRight, CaretLeft, CaretUp, CaretDown, CaretRight, Users, ArrowRight, ArrowUpRight, ArrowDownLeft, ShareNetwork, Compass, Paperclip, PaperPlaneTilt, CopySimple, Bell, BellSimple, BellRinging, PawPrint, Shield, CalendarCheck, HandCoins, CloudWarning, ChartLineUp } from "@phosphor-icons/react";
-import { IconCheck, IconHistory, IconChevronRight, IconChevronLeft, IconSend, IconAlertTriangle, IconX, IconClock, IconArrowDown, IconArrowUp, IconPlus, IconPlayerSkipForward, IconPencil, IconSearch } from "@tabler/icons-react";
+import { useState, useEffect, useMemo, useRef, useCallback, memo, lazy, Suspense } from "react";
+import { FilmSlate, ForkKnife, Airplane, GameController, ShoppingCart, MusicNote, Trophy, Confetti, BookOpen, Briefcase, Warning, Wallet, Target, Lightning, Envelope, Lightbulb, ClipboardText, Timer, HandWaving, Receipt, FilePdf, Trash, Moon, Sun, Gear, PushPin, Hash, Microphone, CheckCircle, ArrowsLeftRight, CaretLeft, CaretUp, CaretDown, CaretRight, Users, ArrowRight, ArrowUpRight, ArrowDownLeft, ShareNetwork, Compass, Bell, BellSimple, BellRinging, PawPrint, Shield, CalendarCheck, HandCoins, CloudWarning, ChartLineUp } from "@phosphor-icons/react";
+import { IconCheck, IconHistory, IconChevronRight, IconChevronLeft, IconSend, IconX, IconClock, IconArrowDown, IconArrowUp, IconPlus, IconPlayerSkipForward, IconPencil, IconSearch } from "@tabler/icons-react";
 import { flushSyncQueue, getPendingSyncCount, getPendingSyncSummary, getDeadLetterCount, clearDeadLetter, sendSupabaseRequest, subscribePendingSync, subscribeSyncDrops, isPendingDelete, isPendingUpsert, hasPendingDedupeKey } from "./offlineSync";
 import { checkBillReminders, buildReminders } from "./billReminders";
 import { putTrash, removeTrash, listTrash, mergeTrash } from "./localTrash";
@@ -18,7 +18,6 @@ import { uploadReceipt } from "./receiptUpload";
 import { COLS } from "./dbCols";
 import { mergeRemote, isRecentRow, unionById } from "./syncMerge";
 import { computeFinanceScore, scoreLabel } from "./financeScore";
-import { redactTransactions, redact } from "./redactor";
 import {
   roundMoney, localDateKey, getRecurringDueDate, isRecurringDueToday,
   recurringDaysOverdue, compactMoney, distributeAmount, expenseShareMap, historySortCompare,
@@ -31,8 +30,6 @@ import { parseAmount, parseVoiceTx, parseBankCsv, parseUpiStatement, htmlStateme
 import { rankPeople, hasExactPerson, highlightParts, peopleFromSplits, sameName } from "./peopleSearch";
 import { matchesQuery, isAmountQuery, matchesMulti } from "./txSearch";
 import { extractPdfText, looksLikeText } from "./pdfText";
-import { renderChatHtml } from "./chatFormat";
-import { buildQueryRows, runQuery, formatQueryFacts, sanitizeQuerySpec, isEmptySpec } from "./chatQuery";
 import { buildLedger, reconcile, statementClosingBalance, loadImportedRefs, saveImportedRefs } from "./bankReconcile";
 import { useLockBodyScroll } from "./scrollLock";
 import { fetchAllRows } from "./sbPaging";
@@ -51,16 +48,6 @@ const IOUWallet = lazyView(() => import("./IOUWallet"));
 const CalendarView = lazyView(() => import("./CalendarView"));
 const CatDonut = lazyView(() => import("./CatDonut"));
 const APP = "NOMAD", CUR = "₹";
-// Read an /api/* response as JSON without letting a platform error page leak
-// into the UI. When a function runs out of time Vercel answers in plain TEXT
-// ("An error occurred with your deployment … FUNCTION_INVOCATION_TIMEOUT"), and
-// `await r.json()` on that threw "Unexpected token 'A'… is not valid JSON" —
-// shown verbatim in a toast, or caught and reported as "Network error — check
-// your connection" when the network was fine and the AI was just slow.
-const apiJson = async (r) => {
-  try { return await r.json(); }
-  catch { return { error: r.status === 504 ? "The AI took too long to answer — try again in a moment" : r.status === 413 ? "That's too large to send — try a smaller file" : `The server had a problem (${r.status || "no response"}) — try again` }; }
-};
 // Use crypto.randomUUID() when available (all modern browsers + Node 14.17+).
 // Falls back to a longer random suffix than the previous 4 chars to keep
 // collision odds astronomically low even under offline-replay bursts.
@@ -280,10 +267,13 @@ function Lion({ mood, dancing, size = 56 }) {
   return <svg viewBox="0 0 80 80" width={size} height={size} style={{ transition: "transform 0.2s", transform: b ? "translateY(-6px) rotate(-5deg)" : "none", animation: b ? "ld 0.3s ease infinite alternate" : "none" }}><circle cx="40" cy="40" r="32" fill={m} opacity="0.9" /><circle cx="20" cy="25" r="10" fill={m} opacity="0.7" /><circle cx="60" cy="25" r="10" fill={m} opacity="0.7" /><circle cx="15" cy="42" r="9" fill={m} opacity="0.6" /><circle cx="65" cy="42" r="9" fill={m} opacity="0.6" /><circle cx="24" cy="60" r="8" fill={m} opacity="0.5" /><circle cx="56" cy="60" r="8" fill={m} opacity="0.5" /><circle cx="40" cy="42" r="22" fill={f} />{cheerful ? <><path d={mood === "laugh" ? "M29 38Q33 32 37 38" : "M30 38Q33 34 36 38"} stroke={dk} strokeWidth="2.5" fill="none" strokeLinecap="round" /><path d={mood === "laugh" ? "M43 38Q47 32 51 38" : "M44 38Q47 34 50 38"} stroke={dk} strokeWidth="2.5" fill="none" strokeLinecap="round" /></> : <><circle cx="33" cy="37" r="3" fill={dk} /><circle cx="47" cy="37" r="3" fill={dk} /></>}{mood === "sad" && <path d="M33 40q-2.2 4 0 6q2.2 -2 0 -6Z" fill="#7BB5E8" opacity="0.9" />}<ellipse cx="40" cy="45" rx="4" ry="3" fill="#c4736e" />{mood === "laugh" ? <path d="M31 47Q40 61 49 47Q40 51 31 47Z" fill="#9c3b34" stroke={dk} strokeWidth="1.3" strokeLinejoin="round" /> : mood === "happy" ? <path d="M34 49Q40 55 46 49" stroke={dk} strokeWidth="1.8" fill="none" strokeLinecap="round" /> : mood === "neutral" ? <path d="M35 51L45 51" stroke={dk} strokeWidth="1.8" fill="none" strokeLinecap="round" /> : <path d="M34 52Q40 48 46 52" stroke={dk} strokeWidth="1.8" fill="none" strokeLinecap="round" />}<circle cx="22" cy="22" r="6" fill={f} /><circle cx="58" cy="22" r="6" fill={f} /><circle cx="22" cy="22" r="3" fill="#f0c4b0" /><circle cx="58" cy="22" r="3" fill="#f0c4b0" /></svg>
 }
 
-function LionM({ balance: bal, dancing, aiMsg, aiLoading, onTap }) {
-  const [fallback, sM] = useState(""), mood = bal < 0 ? "sad" : bal < 500 ? "neutral" : bal < 5000 ? "happy" : "laugh"; useEffect(() => { const bank = mood === "laugh" ? LL : mood === "happy" ? LH : mood === "neutral" ? LN : LS; const p = Math.random() < 0.5 ? TIPS : bank; sM(p[Math.floor(Math.random() * p.length)]) }, [bal, mood]);
-  const displayMsg = aiMsg || fallback;
-  return <div style={{ display: "flex", alignItems: "flex-end", gap: 12, padding: "12px 0", cursor: onTap ? "pointer" : "default" }} onClick={onTap}><Lion mood={mood} dancing={dancing} /><div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "14px 14px 14px 4px", padding: "10px 14px", fontSize: 13, color: "var(--ts)", maxWidth: 220, fontFamily: "var(--font-b)", lineHeight: 1.5 }}>{aiLoading ? <span style={{ color: "var(--muted)", fontStyle: "italic" }}>Thinking…</span> : displayMsg}</div></div>
+// The mascot speaks from local data only (no network): a line about your own
+// month when there is one, else a mood line or a general tip. Tapping it makes
+// it dance and say something else.
+function LionM({ balance: bal, dancing, lines = [], onTap }) {
+  const [msg, sM] = useState(""), [turn, sTurn] = useState(0), mood = bal < 0 ? "sad" : bal < 500 ? "neutral" : bal < 5000 ? "happy" : "laugh";
+  useEffect(() => { const bank = mood === "laugh" ? LL : mood === "happy" ? LH : mood === "neutral" ? LN : LS; const r = Math.random(); const p = lines.length && r < 0.6 ? lines : r < 0.8 ? bank : TIPS; sM(p[Math.floor(Math.random() * p.length)]); }, [bal, mood, lines, turn]);
+  return <div style={{ display: "flex", alignItems: "flex-end", gap: 12, padding: "12px 0", cursor: "pointer" }} onClick={() => { sTurn(t => t + 1); if (onTap) onTap(); }}><Lion mood={mood} dancing={dancing} /><div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: "14px 14px 14px 4px", padding: "10px 14px", fontSize: 13, color: "var(--ts)", maxWidth: 220, fontFamily: "var(--font-b)", lineHeight: 1.5 }}>{msg}</div></div>
 }
 
 // ——— Spending Breakdown (v2) ———
@@ -1112,212 +1102,8 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
   const [fxExpanded, setFxExpanded] = useState(false), [fxSearch, setFxSearch] = useState("");
   const receiptPickerRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
-  const [aiCatSug, sAiCatSug] = useState(null); // {categoryId, confidence, keyword} | null
-  const [aiCatLoading, sAiCatLoading] = useState(false);
-  const [ocrLoading, sOcrLoading] = useState(false);
-  const [itemsPreview, sItemsPreview] = useState(null); // {merchant, total, items[]} | null
-  const [itemsLoading, sItemsLoading] = useState(false);
-  // splitPreview state removed — the AI category-split feature (single
-  // expense → multi-category guess) was noisy. Receipt-items flow replaced it.
-  // Fuzzy-match AI's free-text category hint (e.g. "Groceries", "Food") to a
-  // local category id. Falls back to current expense category, then first.
-  const matchCatHint = (hint) => {
-    const h = String(hint || "").toLowerCase().trim();
-    if (!h) return catId || cats[0]?.id;
-    const direct = cats.find(c => c.name.toLowerCase() === h);
-    if (direct) return direct.id;
-    const fuzzy = cats.find(c => c.name.toLowerCase().includes(h) || h.includes(c.name.toLowerCase()));
-    return fuzzy?.id || catId || cats[0]?.id;
-  };
-  // Map a free-text payment-method hint from a receipt/UPI screenshot (e.g.
-  // "UPI Lite", "GPay", "Credit Card", "Cash") to one of the user's wallet ids.
-  // Returns null when nothing matches so the form keeps the current selection.
-  const matchWalletHint = (hint) => {
-    const h = String(hint || "").toLowerCase().trim();
-    if (!h) return null;
-    const direct = aw.find(w => w.name.toLowerCase() === h);
-    if (direct) return direct.id;
-    const fuzzy = aw.find(w => w.name.toLowerCase().includes(h) || h.includes(w.name.toLowerCase()));
-    if (fuzzy) return fuzzy.id;
-    if (/\blite\b/.test(h)) { const ul = aw.find(isUpiLite); if (ul) return ul.id; }
-    if (/cash/.test(h)) { const c = aw.find(w => /cash/i.test(w.name)); if (c) return c.id; }
-    if (/upi|gpay|phonepe|paytm|bank|card|credit|debit|account|net ?bank/.test(h)) { const b = aw.find(w => /bank/i.test(w.name)) || aw.find(w => !isUpiLite(w)); if (b) return b.id; }
-    return null;
-  };
-  const extractItems = async () => {
-    if (itemsLoading) return;
-    // No receipt attached → split the typed note into line items via text AI,
-    // distributing the entered amount across them. (Receipt-free fallback.)
-    if (!receiptPickerRef.current?.hasAny) {
-      const noteText = note.trim();
-      const parsedAmt = (() => { const n = parseAmount(amt); return Number.isFinite(n) ? n : 0; })();
-      const total = (fxCur !== "INR" && fxRate > 0) ? roundMoney(parsedAmt * fxRate) : parsedAmt;
-      if (!noteText) { showT("Add a receipt, or type a note to split", "error"); return; }
-      if (!(total > 0)) { showT("Enter an amount to split", "error"); return; }
-      sItemsLoading(true); sItemsPreview(null);
-      try {
-        const r = await fetch("/api/ai-analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "note-items", note: noteText, total, currency: "INR", categories: cats.map(c => ({ id: c.id, name: c.name })) }) });
-        const d = await r.json();
-        if (!r.ok) throw new Error(d.error || "Split failed");
-        const items = (Array.isArray(d.items) ? d.items : []).filter(it => Number(it.amount) > 0);
-        if (!items.length) { showT("Couldn't split that note into items", "info"); return; }
-        sItemsPreview({ merchant: d.merchant || "", total, currency: "INR", items: items.map(it => ({ ...it, categoryId: matchCatHint(it.category) })), confidence: d.confidence || "medium" });
-      } catch (e) {
-        showT(e.message || "Split error", "error");
-      } finally {
-        sItemsLoading(false);
-      }
-      return;
-    }
-    sItemsLoading(true); sItemsPreview(null);
-    try {
-      // Multi-file/PDF: scan every attached item, merge results.
-      const allData = await receiptPickerRef.current.getAllItemsData();
-      if (!allData.length) { showT("No readable items", "error"); return; }
-      const results = await Promise.all(allData.map(data =>
-        fetch("/api/food-vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, type: "receipt-items" }) })
-          .then(r => r.json().then(d => ({ ok: r.ok, d })))
-          .catch(err => ({ ok: false, d: { error: err?.message || "OCR failed" } }))
-      ));
-      const merged = { merchant: "", total: 0, currency: "INR", items: [], confidence: "medium" };
-      const failures = [];
-      results.forEach((res, i) => {
-        if (!res.ok || !Array.isArray(res.d.items)) { failures.push(res.d?.error || `file ${i + 1}`); return; }
-        if (!merged.merchant && res.d.merchant) merged.merchant = res.d.merchant;
-        merged.total += Number(res.d.total) || 0;
-        if (res.d.currency) merged.currency = res.d.currency;
-        merged.items.push(...res.d.items);
-      });
-      // The API's error strings are already full sentences ("AI returned
-      // non-JSON response. Try again or enter manually.") — prefixing them with
-      // "OCR failed:" produced a double-headed toast too long to read on a phone.
-      if (merged.items.length === 0) { showT(failures.length ? failures[0] : "No line items found", failures.length ? "error" : "info"); return; }
-      // Pre-resolve each item to a real categoryId so the preview can render an
-      // editable select bound to a stable id (rather than the free-text AI hint).
-      merged.items = merged.items.map(it => ({ ...it, categoryId: matchCatHint(it.category) }));
-      sItemsPreview(merged);
-      if (failures.length) showT(`Scanned ${results.length - failures.length}/${results.length} receipts — ${failures.length} failed`, "info");
-    } catch (e) {
-      showT(e.message || "OCR error", "error");
-    } finally {
-      sItemsLoading(false);
-    }
-  };
-  const updateItemCat = (i, categoryId) => {
-    sItemsPreview(prev => prev ? { ...prev, items: prev.items.map((it, j) => j === i ? { ...it, categoryId } : it) } : prev);
-  };
-  const updateItemName = (i, name) => {
-    sItemsPreview(prev => prev ? { ...prev, items: prev.items.map((it, j) => j === i ? { ...it, name } : it) } : prev);
-  };
-  const updateItemAmount = (i, amount) => {
-    sItemsPreview(prev => prev ? { ...prev, items: prev.items.map((it, j) => j === i ? { ...it, amount } : it) } : prev);
-  };
-  const confirmItemsImport = () => {
-    if (!itemsPreview?.items?.length) return;
-    let added = 0;
-    // Split line items all post to the same wallet+date in one batch. wBal /
-    // balanceOnDate don't reflect a prior item until React re-renders, so each
-    // addE would otherwise capture the SAME pre-batch balBefore — history showed
-    // e.g. ₹118.9→₹108.9 AND ₹118.9→₹98.9 instead of chaining 118.9→108.9→88.9.
-    // Thread a running delta (same pattern as CSV/ledger batch imports) so every
-    // item's balBefore reflects the ones added before it.
-    let balanceDelta = 0;
-    // One groupId across the batch links the items as a single purchase: History
-    // collapses them into one ₹total card and bank reconcile matches the sum
-    // against the single statement debit (you paid once, not N times).
-    const validCount = itemsPreview.items.filter(it => roundMoney(Number(it.amount) || 0) > 0).length;
-    const gid = validCount > 1 ? uid() : null;
-    let addedTotal = 0;
-    itemsPreview.items.forEach(it => {
-      const amount = roundMoney(Number(it.amount) || 0);
-      if (amount <= 0) return;
-      const noteParts = [];
-      if (itemsPreview.merchant) noteParts.push(itemsPreview.merchant);
-      if (it.name) noteParts.push(it.name);
-      const itemNote = noteParts.join(" · ").slice(0, 120);
-      const cid = it.categoryId || matchCatHint(it.category) || catId;
-      const ok = oE({ id: uid(), amount, categoryId: cid, walletId: wid, date, note: itemNote, ...(gid ? { groupId: gid } : {}) }, { balanceDelta }) !== false;
-      if (ok) { added++; addedTotal = roundMoney(addedTotal + amount); balanceDelta = roundMoney(balanceDelta - amount); }
-    });
-    // Split-with-friends applies to item batches too: one combined IOU per
-    // friend for the whole purchase (equal shares of what actually posted; odd
-    // paise land on you) — mirrors the Add Expense save path, not one-per-item.
-    let splitMsg = "";
-    if (added > 0 && splitOn && splitSel.length > 0) {
-      const shares = distributeAmount(addedTotal, splitSel.length + 1);
-      const splitNote = (note.trim() || itemsPreview.merchant || "Split purchase").slice(0, 120);
-      onAddSplits(splitSel.map((nm, i) => ({ id: uid(), name: nm, amount: shares[i + 1], direction: "owed", settled: false, eventId: null, groupId: null, note: splitNote, categoryId: catId, date, createdAt: new Date().toISOString() })));
-      splitMsg = ` · ${splitSel.length} IOU${splitSel.length === 1 ? "" : "s"} created`;
-      sSplitOn(false); sSplitSel([]); sSplitNew(""); sSplitAll(false);
-    }
-    showT(`Added ${added} of ${itemsPreview.items.length} line items${splitMsg}`, "success");
-    sItemsPreview(null);
-    receiptPickerRef.current?.clear();
-  };
-  const aiDebounceRef = useRef(null);
-  const scanReceipt = async () => {
-    if (ocrLoading) return;
-    if (!receiptPickerRef.current?.hasAny) { showT("Add a receipt first", "error"); return; }
-    sOcrLoading(true);
-    try {
-      // Multi-file / PDF aware: scan every attached receipt, sum amounts.
-      // PDFs are passed through as application/pdf — Gemini handles them; if
-      // the provider waterfall has no PDF-capable provider it falls through
-      // gracefully and that file is reported in the failures count.
-      const allData = await receiptPickerRef.current.getAllItemsData();
-      if (!allData.length) { showT("No readable receipts", "error"); return; }
-      // Send the user's real category + wallet names so the AI can pick from
-      // them (rather than inventing labels). Names aren't PII — the receipt
-      // image itself is already going to the provider.
-      const catNames = cats.map(c => c.name);
-      const walNames = aw.map(w => w.name);
-      const results = await Promise.all(allData.map(data =>
-        fetch("/api/food-vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, type: "receipt", categories: catNames, wallets: walNames }) })
-          .then(r => r.json().then(d => ({ ok: r.ok, d })))
-          .catch(err => ({ ok: false, d: { error: err?.message || "OCR failed" } }))
-      ));
-      let totalAmt = 0;
-      let merchant = "";
-      let earliestDate = "";
-      let lowestConf = "high";
-      let catHint = "";
-      let payHint = "";
-      const failures = [];
-      results.forEach((res, i) => {
-        if (!res.ok) { failures.push(res.d?.error || `file ${i + 1}`); return; }
-        const d = res.d;
-        if (Number(d.amount) > 0) totalAmt += Number(d.amount);
-        if (!merchant && d.merchant) merchant = d.merchant;
-        if (!catHint && d.category) catHint = d.category;
-        if (!payHint && d.paymentMethod) payHint = d.paymentMethod;
-        if (d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date)) {
-          if (!earliestDate || d.date < earliestDate) earliestDate = d.date;
-        }
-        if (d.confidence === "low") lowestConf = "low";
-        else if (d.confidence === "medium" && lowestConf !== "low") lowestConf = "medium";
-      });
-      if (results.length - failures.length === 0) {
-        throw new Error(failures[0] || "OCR failed for all files");
-      }
-      if (totalAmt > 0) sAmt(String(roundMoney(totalAmt)));
-      if (merchant) sNote(merchant + (results.length > 1 ? ` (${results.length} receipts)` : ""));
-      if (earliestDate) sDate(earliestDate);
-      let setCat = null, setWal = null;
-      if (catHint) { const cid = matchCatHint(catHint); if (cid) { sCat(cid); setCat = cats.find(c => c.id === cid)?.name || null; } }
-      if (payHint) { const wid2 = matchWalletHint(payHint); if (wid2) { sW(wid2); setWal = aw.find(w => w.id === wid2)?.name || null; } }
-      const okCount = results.length - failures.length;
-      const extras = [setCat && `→ ${setCat}`, setWal && `· ${setWal}`].filter(Boolean).join(" ");
-      const baseMsg = `Scanned ${okCount}/${results.length} · ${merchant || "(no merchant)"} ${totalAmt > 0 ? "₹" + roundMoney(totalAmt) : ""}${extras ? " " + extras : ""} · ${lowestConf}`;
-      showT(failures.length ? `${baseMsg} — ${failures.length} failed` : baseMsg, lowestConf === "low" || failures.length ? "info" : "success");
-    } catch (e) {
-      showT(e.message || "OCR error", "error");
-    } finally {
-      sOcrLoading(false);
-    }
-  };
-  // Clear AI-bulk previews when switching transaction type — they're built
-  // for the current type's wallet/category context and become stale otherwise.
-  useEffect(() => { sItemsPreview(null); sFixed(false); sSplitOn(false); sSplitSel([]); sSplitNew(""); sSplitAll(false); }, [type]);
+  // Reset per-type toggles when switching transaction type.
+  useEffect(() => { sFixed(false); sSplitOn(false); sSplitSel([]); sSplitNew(""); sSplitAll(false); }, [type]);
   // `live` drops a response that lands after the currency or date changed.
   // Switching USD → EUR quickly let the slower USD reply arrive last, and the
   // EUR amount was then converted at the USD rate.
@@ -1417,7 +1203,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
     {(() => { const SI = { expense: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></svg>, income: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>, transfer: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><line x1="3" y1="5" x2="21" y2="5" /><polyline points="7 23 3 19 7 15" /><line x1="21" y1="19" x2="3" y2="19" /></svg>, recurring: <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg> }; return <div style={{ display: "flex", background: "var(--card)", borderRadius: 12, padding: 4, border: "1px solid var(--border)", marginBottom: 20, gap: 2 }}>{[{ id: "expense", label: "Expense" }, { id: "income", label: "Income" }, { id: "transfer", label: "Transfer" }, { id: "recurring", label: "Recurring" }].map(t => <button key={t.id} onClick={() => { hapticSelection(); sType(t.id); }} style={{ flex: 1, padding: "10px 4px", border: "none", borderRadius: 9, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, lineHeight: 1, background: type === t.id ? (t.id === "expense" ? "var(--neg)" : t.id === "income" ? "var(--pos)" : t.id === "transfer" ? "var(--acc)" : "var(--acc2)") : "transparent", color: type === t.id ? "#fff" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer", transition: "all 0.15s" }}>{SI[t.id]}{t.label}</button>)}</div>; })()}
     {type !== "recurring" && (() => {
       const applyParsed = r => { if (r.amount) sAmt(String(r.amount)); if (r.note) sNote(r.note); if (r.walletId) { if (type === "expense") sW(r.walletId); else if (!isUpiLite(aw.find(w => w.id === r.walletId) || {})) sIW(r.walletId); } if (r.categoryId) { if (type === "expense") sCat(r.categoryId); else sSrc(r.categoryId); } };
-      const handleVoice = async t => { const local = parseVoiceTx(t, { wallets: aw, categories: type === "expense" ? cats : isrc }); applyParsed(local); if (local.amount && local.categoryId && local.walletId) { showT(`Heard: ${fmt(local.amount)} ${local.note || ""}`, "info"); return; } try { const r = await fetch("/api/ai-analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "voice-parse", transcript: t, wallets: aw.map(w => ({ id: w.id, name: w.name })), categories: (type === "expense" ? cats : isrc).map(c => ({ id: c.id, name: c.name })) }) }); const data = await apiJson(r); if (r.ok && data.amount) { applyParsed(data); showT(`AI: ${fmt(data.amount)} ${data.note || ""}`, "info"); } else if (!local.amount) { showT(data?.error || "Couldn't parse — try \"300 coffee bank\"", "error"); } } catch { if (!local.amount) showT("Couldn't parse — try \"300 coffee bank\"", "error"); } };
+      const handleVoice = t => { const local = parseVoiceTx(t, { wallets: aw, categories: type === "expense" ? cats : isrc }); applyParsed(local); if (local.amount) showT(`Heard: ${fmt(local.amount)} ${local.note || ""}`, "info"); else showT("Couldn't catch an amount. Try \"300 coffee bank\"", "error"); };
       // Tint a colour. Hex goes down the rgba() path; ANYTHING ELSE (a CSS var,
       // an rgb()/hsl() string) goes through color-mix, because the hex parse
       // silently yields NaN → `|| 0` → pure BLACK. That wasn't theoretical: the
@@ -1558,27 +1344,18 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 11 }}>
             <span style={microLabel("var(--muted)")}>Details</span>
-            {aiCatLoading && <span style={{ display: "flex", alignItems: "center", gap: 5, fontFamily: "var(--font-h)", fontSize: 10.5, color: "var(--muted)", fontWeight: 700 }}><Robot size={11} />Suggesting…</span>}
           </div>
           <div style={{ display: "flex", gap: 7, marginBottom: 7 }}>
             <input type="date" value={date} max={localDateKey()} onChange={e => sDate(e.target.value)} style={{ ...is, flex: 1, minWidth: 0, padding: "0 12px", height: 44, fontFamily: "var(--font-h)", fontWeight: 600, fontSize: 12.5 }} />
-            {isExp && <button onClick={scanReceipt} disabled={ocrLoading} title="Scan receipt — auto-fill amount, merchant, date" style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", cursor: ocrLoading ? "default" : "pointer", border: `1.5px solid ${alpha(tc, 0.5)}`, background: alpha(tc, 0.1), color: tc, opacity: ocrLoading ? 0.6 : 1 }}>{ocrLoading ? <span style={{ width: 15, height: 15, border: `2px solid ${alpha(tc, 0.35)}`, borderTopColor: tc, borderRadius: "50%", animation: "nmSpin .7s linear infinite", display: "inline-block" }} /> : <Receipt size={17} weight="regular" />}</button>}
-            {isExp && <button onClick={extractItems} disabled={itemsLoading} title="Split into line items — from a receipt, or from your note + amount if none is attached" style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", cursor: itemsLoading ? "default" : "pointer", border: `1.5px solid ${alpha(tc, 0.5)}`, background: alpha(tc, 0.1), color: tc, opacity: itemsLoading ? 0.6 : 1 }}>{itemsLoading ? <span style={{ width: 15, height: 15, border: `2px solid ${alpha(tc, 0.35)}`, borderTopColor: tc, borderRadius: "50%", animation: "nmSpin .7s linear infinite", display: "inline-block" }} /> : <Robot size={17} weight="regular" />}</button>}
           </div>
           <div style={{ marginBottom: 8 }}>
-            <input value={note} onChange={e => { const v = e.target.value; sNote(v); sAiCatSug(null); if (aiDebounceRef.current) clearTimeout(aiDebounceRef.current); if (type === "expense") { const kw = v.toLowerCase().trim(); const m = autoRules.find(r => kw.includes(r.keyword.toLowerCase())); const p = m ? null : predictCat(catModel, { note: v, walletId: wid, amount: parseAmount(amt) }, { validCategoryIds: catIdSet }); if (m) { fillCat(m.categoryId, { categoryId: m.categoryId, source: "rule", token: m.keyword }); } else if (p && p.categoryId && p.confidence >= CONFIDENT_ENOUGH) { fillCat(p.categoryId, { categoryId: p.categoryId, source: p.source, token: p.why[0]?.token || null }); } else if ((sAutoCat(null), v.trim().length >= 3)) { aiDebounceRef.current = setTimeout(async () => { sAiCatLoading(true); try { const r = await fetch("/api/ai-categorize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note: v.trim(), categories: cats.map(c => ({ id: c.id, name: c.name })) }) }); const d = await r.json(); if (r.ok && d.categoryId) sAiCatSug({ ...d }); } catch { /* silent */ } finally { sAiCatLoading(false); } }, 800); } } }} placeholder="Add a note…" style={{ ...is, height: 44, padding: "0 12px" }} />
+            <input value={note} onChange={e => { const v = e.target.value; sNote(v); if (type === "expense") { const kw = v.toLowerCase().trim(); const m = autoRules.find(r => kw.includes(r.keyword.toLowerCase())); const p = m ? null : predictCat(catModel, { note: v, walletId: wid, amount: parseAmount(amt) }, { validCategoryIds: catIdSet }); if (m) { fillCat(m.categoryId, { categoryId: m.categoryId, source: "rule", token: m.keyword }); } else if (p && p.categoryId && p.confidence >= CONFIDENT_ENOUGH) { fillCat(p.categoryId, { categoryId: p.categoryId, source: p.source, token: p.why[0]?.token || null }); } else { sAutoCat(null); } } }} placeholder="Add a note…" style={{ ...is, height: 44, padding: "0 12px" }} />
           </div>
           {/* Says WHY, so an auto-filled category never reads as the app guessing at
               you. It is not interactive — tapping any category chip retires it. */}
-          {autoCat && !aiCatSug && type === "expense" && (() => { const c = cats.find(x => x.id === autoCat.categoryId); if (!c) return null; return <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, padding: "6px 9px", borderRadius: 10, background: alpha(c.color, 0.08) }}><Lightning size={11} weight="fill" color={c.color} /><span style={{ fontSize: 10.5, fontFamily: "var(--font-b)", color: "var(--muted)" }}>Set to <strong style={{ color: c.color, fontFamily: "var(--font-h)" }}>{c.name}</strong>{autoCat.token ? <> — you file “{autoCat.token}” here</> : autoCat.source === "context" ? <> — from how you usually log this</> : null}</span></div>; })()}
-          {aiCatSug && (() => { const c = cats.find(x => x.id === aiCatSug.categoryId); if (!c) return null; return <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, padding: "7px 9px", borderRadius: 12, background: alpha(c.color, 0.1), border: `1px solid ${alpha(c.color, 0.5)}` }}><Robot size={12} color={c.color} /><span style={{ flex: 1, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--text)" }}>Set category to <strong style={{ color: c.color }}>{c.name}</strong>?</span><span style={{ fontSize: 8.5, color: c.color, background: alpha(c.color, 0.16), padding: "2px 6px", borderRadius: 5, fontWeight: 800, textTransform: "uppercase" }}>{aiCatSug.confidence}</span><button onClick={() => { sCat(aiCatSug.categoryId); autoSel.current.cat = aiCatSug.categoryId; filledCat.current = aiCatSug.categoryId; sAutoCat(null); sAiCatSug(null); }} style={{ width: 26, height: 26, borderRadius: 7, border: "none", background: c.color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", fontWeight: 800 }}>✓</button><button onClick={() => sAiCatSug(null)} style={{ width: 26, height: 26, borderRadius: 7, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 12, cursor: "pointer" }}>✕</button></div>; })()}
-          {/* Removed: "Split across categories with AI" — AI's blind guess at how
-              to split one expense across categories was noisy. Use the receipt-items
-              flow (Robot icon next to Scan) instead — it splits a *real* receipt
-              into line items with editable per-line category. */}
+          {autoCat && type === "expense" && (() => { const c = cats.find(x => x.id === autoCat.categoryId); if (!c) return null; return <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10, padding: "6px 9px", borderRadius: 10, background: alpha(c.color, 0.08) }}><Lightning size={11} weight="fill" color={c.color} /><span style={{ fontSize: 10.5, fontFamily: "var(--font-b)", color: "var(--muted)" }}>Set to <strong style={{ color: c.color, fontFamily: "var(--font-h)" }}>{c.name}</strong>{autoCat.token ? <> — you file “{autoCat.token}” here</> : autoCat.source === "context" ? <> — from how you usually log this</> : null}</span></div>; })()}
           {isExp && <button onClick={() => { hapticSelection(); sFixed(f => !f); }} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 8, padding: "8px 12px", borderRadius: 10, border: `1px solid ${fixed ? alpha("#A78BFA", 0.5) : "var(--border)"}`, background: fixed ? alpha("#A78BFA", 0.07) : "var(--bg)", cursor: "pointer", textAlign: "left", transition: "background .15s, border-color .15s" }}><span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><Lightning size={14} weight={fixed ? "fill" : "regular"} color={fixed ? "var(--acc2)" : "var(--muted)"} /><span style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, color: fixed ? "var(--acc2)" : "var(--text)" }}>Fixed cost</span><span style={{ fontFamily: "var(--font-b)", fontSize: 10, color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>· rent, bills, recharge</span></span><span style={{ width: 30, height: 17, borderRadius: 9, background: fixed ? "var(--acc2)" : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s", display: "inline-block" }}><span style={{ position: "absolute", top: 2, left: fixed ? 15 : 2, width: 13, height: 13, borderRadius: "50%", background: "#fff", transition: "left .15s", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", display: "inline-block" }} /></span></button>}
           <div style={{ marginBottom: 10 }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} /></div>
-          {itemsPreview && (() => { const sum = roundMoney(itemsPreview.items.reduce((s, it) => s + (Number(it.amount) || 0), 0)); const total = roundMoney(itemsPreview.total || 0); const drift = roundMoney(sum - total); const driftBig = total > 0 && Math.abs(drift) > 5; return <div style={{ background: alpha(tc, 0.06), border: `1.5px solid ${alpha(tc, 0.4)}`, borderRadius: 14, padding: "10px 12px", marginBottom: 10 }}><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 11, fontWeight: 800, color: tc, letterSpacing: ".5px" }}>RECEIPT ITEMS · {itemsPreview.merchant || "(no merchant)"}</div><span style={{ fontSize: 9.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 700 }}>{itemsPreview.items.length} item{itemsPreview.items.length === 1 ? "" : "s"}</span></div><div style={{ maxHeight: 280, overflowY: "auto", paddingRight: 2 }}>{itemsPreview.items.map((it, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 0", borderBottom: i < itemsPreview.items.length - 1 ? "1px dashed var(--border)" : "none" }}><input value={it.name || ""} onChange={e => updateItemName(i, e.target.value)} placeholder="Item" style={{ flex: 2, minWidth: 0, padding: "6px 8px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--card)", color: "var(--text)", fontFamily: "var(--font-h)", fontWeight: 700, fontSize: 11.5, outline: "none" }} /><div style={{ position: "relative", flex: "0 1 118px", minWidth: 86 }}><select value={it.categoryId || ""} onChange={e => updateItemCat(i, e.target.value)} title="Set category — AI's guess is a starting point" style={{ width: "100%", appearance: "none", WebkitAppearance: "none", MozAppearance: "none", padding: "6px 22px 6px 9px", borderRadius: 7, border: `1px solid ${alpha(tc, 0.4)}`, background: alpha(tc, 0.06), color: tc, fontFamily: "var(--font-h)", fontWeight: 700, fontSize: 10.5, outline: "none", cursor: "pointer" }}>{cats.map(c => <option key={c.id} value={c.id} style={{ color: "var(--text)" }}>{c.name}</option>)}</select><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke={tc} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}><polyline points="6 9 12 15 18 9" /></svg></div><div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0, width: 80, border: "1px solid var(--border)", borderRadius: 7, padding: "5px 7px", background: "var(--card)" }}><span style={{ fontFamily: "var(--font-h)", fontWeight: 800, color: tc, fontSize: 11 }}>₹</span><input type="number" inputMode="decimal" value={it.amount ?? ""} onChange={e => updateItemAmount(i, e.target.value)} style={{ width: "100%", minWidth: 0, border: "none", background: "transparent", color: tc, fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 12, outline: "none", textAlign: "right", padding: 0 }} /></div></div>)}</div><div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, padding: "6px 8px", borderRadius: 8, background: driftBig ? alpha("#D4726A", 0.12) : alpha(tc, 0.06), border: driftBig ? "1px solid #D4726A40" : "none" }}><span style={{ fontSize: 10.5, fontFamily: "var(--font-h)", color: driftBig ? "var(--danger)" : "var(--muted)", fontWeight: 700 }}>{driftBig ? `Items sum ${fmt(sum)} ≠ receipt ${fmt(total)} (Δ${drift > 0 ? "+" : ""}${fmt(drift)})` : total > 0 ? `Items sum ${fmt(sum)} ≈ ${fmt(total)}` : `Items sum ${fmt(sum)}`}</span></div><div style={{ display: "flex", gap: 6, marginTop: 8 }}><button onClick={confirmItemsImport} style={{ flex: 2, padding: "8px", border: "none", borderRadius: 9, background: tc, color: "#fff", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>Add {itemsPreview.items.length} item{itemsPreview.items.length === 1 ? "" : "s"}</button><button onClick={() => sItemsPreview(null)} style={{ flex: 1, padding: "8px", border: "1.5px solid var(--border)", borderRadius: 9, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Cancel</button></div></div>; })()}
         </div>
 
         <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(tc, 0.6) : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(tc, 0.4)}` }}>
@@ -2437,14 +2214,11 @@ export default function Nomad() {
   const [recDelItems, sRecDelItems] = useState(null);
   const [recDelLoading, sRecDelLoading] = useState(false);
   const [csvPreview, sCsvPreview] = useState(null);
-  const [ledgerPreview, sLedgerPreview] = useState(null);
-  const [ledgerLoading, sLedgerLoading] = useState(false);
   // Bank reconcile: recon = { walletId, rows, matchedCount, alreadyCount, closing }
   // where rows are the statement entries NOT found in NOMAD, each carrying
   // { selected, categoryId, cleanNote, ai } review state.
   const [recon, sRecon] = useState(null);
   const [reconWallet, sReconWallet] = useState(null);
-  const [reconAiBusy, sReconAiBusy] = useState(false);
   const [reconOcrBusy, sReconOcrBusy] = useState(false);
   const [budgets, sBudgets] = useState({});
   // Period / overall cap / rollover. A SIBLING of `budgets` rather than a new
@@ -2518,10 +2292,6 @@ export default function Nomad() {
   const [newRuleKw, sNewRuleKw] = useState(""), [newRuleCat, sNewRuleCat] = useState("");
   const [editingCat, sEditingCat] = useState(null); // {id, name} for inline rename
   const [wallets, sWallets] = useState(() => { try { const s = localStorage.getItem("nomad-wallets-v1"); return s ? JSON.parse(s) : WALLETS; } catch { return WALLETS; } });
-  const [aiNarr, sAiNarr] = useState(() => { try { const s = localStorage.getItem("nomad-ai-narrative"); if (!s) return null; const p = JSON.parse(s); if (Date.now() - p.ts > 86400000) return null; return p; } catch { return null; } });
-  const [aiNarrLoading, sAiNarrLoading] = useState(false);
-  const [narPeriod, sNarPeriod] = useState("month");
-  const [aiOpen, sAiOpen] = useState(false);
   // Cross-device prefs sync capability: "unknown" until load() probes the
   // user_prefs table, then "on" (table exists) or "off" (not migrated → stay
   // localStorage-only, never attempt writes so un-migrated users see no errors).
@@ -2551,20 +2321,6 @@ export default function Nomad() {
   const [wDelAsk, sWDelAsk] = useState(null); // wallet awaiting removal confirmation
   const [delAsk, sDelAsk] = useState(null); // { id, type, title, body } — History's delete confirmation
   const [lrMigrating, sLrMigrating] = useState(false);
-  const [chatOpen, sChatOpen] = useState(false);
-  const [chatMsgs, sChatMsgs] = useState([]);
-  const [chatInput, sChatInput] = useState("");
-  const [chatLoading, sChatLoading] = useState(false);
-  // What the spinner says. Answering is two sequential AI round trips now
-  // (question → query spec, then computed facts → prose), so a single static
-  // "crunching…" left the longest wait in the app completely unexplained.
-  const [chatStage, sChatStage] = useState("");
-  const [chatMic, sChatMic] = useState(false);
-  const chatRecRef = useRef(null);
-  const chatScrollRef = useRef(null);
-  // Keep the transcript pinned to the newest message as it streams in.
-  useEffect(() => { const el = chatScrollRef.current; if (el) el.scrollTop = el.scrollHeight; }, [chatMsgs, chatLoading, chatOpen]);
-  const [lionMsg, sLionMsg] = useState(""); const [lionMsgLoading, sLionMsgLoading] = useState(false);
   const [walletsMgrOpen, sWalletsMgrOpen] = useState(false);
   const [newWalletName, sNewWalletName] = useState(""), [newWalletColor, sNewWalletColor] = useState("#A78BFA"), [newWalletUL, sNewWalletUL] = useState(false);
   const toastTimersRef = useRef({});
@@ -3049,7 +2805,6 @@ export default function Nomad() {
     txDates: [...ex, ...inc, ...tr, ...stl].map(t => t.date),
     noSpendDays: streakStore.noSpendDays,
   }), [ex, inc, tr, stl, streakStore]);
-  const finStreak = streakInfo.current;
   const markNoSpendToday = () => {
     const today = localDateKey();
     if (streakStore.noSpendDays.includes(today) || streakInfo.todayLogged) return;
@@ -3356,32 +3111,27 @@ export default function Nomad() {
     });
     return out;
   }, [wallets, calLog, ex, inc, tr, stl]);
-  // Lion message: fetch once after data loads, then refresh at most every 10
-  // min. Previously fired on every `ex.length` change → spammed /api/ai-chat
-  // each time the user added or deleted any transaction.
-  const lastLionFetchRef = useRef(0);
-  useEffect(() => {
-    if (!loaded) return;
-    const now = Date.now();
-    if (now - lastLionFetchRef.current < 10 * 60 * 1000) return;
-    lastLionFetchRef.current = now;
-    sLionMsgLoading(true);
+  // The mascot's lines, worked out from this month's own numbers on the device.
+  const lionLines = useMemo(() => {
     const cm = localDateKey().slice(0, 7);
-    const totalInc = inc.reduce((s, i) => s + i.amount, 0);
-    const myEx = ex.filter(e => !isTrackedExp(e));
-    const totalExp = myEx.reduce((s, e) => s + e.amount, 0);
-    const catTotals = {};
-    myEx.forEach(e => { catTotals[e.categoryId] = (catTotals[e.categoryId] || 0) + e.amount; });
-    const topCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, amt]) => ({ name: cats.find(c => c.id === id)?.name || id, amount: amt, pct: totalExp > 0 ? Math.round(amt / totalExp * 100) : 0 }));
-    const wBals = wallets.map(w => ({ name: w.name, balance: roundMoney(wBal[w.id] || 0) }));
-    const LION_ANGLES = ["Channel a disappointed but loving parent", "Be a dramatic Bollywood narrator", "Sound like Gordon Ramsay reviewing my finances", "Be an overly enthusiastic life coach", "Be cryptic like a fortune cookie", "Sound like a cricket commentator calling my spending", "Be a strict school teacher grading my money habits", "Be a bewildered stock market analyst", "Sound like a proud desi dad comparing me to neighbours", "Be a suspenseful movie trailer narrator"];
-    const angle = LION_ANGLES[Math.floor(Math.random() * LION_ANGLES.length)];
-    fetch("/api/ai-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: `Give me ONE witty line (max 15 words) as my cheeky lion finance mascot. Style: ${angle}. Use actual numbers from my data — no generic filler!`, context: { month: cm, totalIncome: totalInc, totalExpense: totalExp, topCategories: topCats, walletBalances: wBals, recurringCount: rec.filter(r => r.active !== false).length, streak: finStreak } }) })
-      .then(r => r.json())
-      .then(d => { if (d.answer) sLionMsg(d.answer.replace(/^["']|["']$/g, "").slice(0, 120)); sLionMsgLoading(false); })
-      .catch(() => { sLionMsg(TIPS[Math.floor(Math.random() * TIPS.length)]); sLionMsgLoading(false); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
+    const myEx = ex.filter(e => !isTrackedExp(e) && (e.date || "").startsWith(cm));
+    const spent = roundMoney(myEx.reduce((s, e) => s + (Number(e.amount) || 0), 0));
+    const earned = roundMoney(inc.filter(i => (i.date || "").startsWith(cm)).reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const out = [];
+    if (spent > 0) {
+      const byCat = {};
+      myEx.forEach(e => { byCat[e.categoryId] = (byCat[e.categoryId] || 0) + (Number(e.amount) || 0); });
+      const [topId, topAmt] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
+      const topName = cats.find(c => c.id === topId)?.name || "Other";
+      out.push(`${fmt(spent)} out so far this month. Roar responsibly.`);
+      out.push(`${topName} leads this month at ${Math.round(topAmt / spent * 100)}% of spending.`);
+      if (myEx.length >= 3) out.push(`${myEx.length} spends logged this month. I see every chai.`);
+    }
+    if (earned > 0 && spent > 0) out.push(earned >= spent ? `You've kept ${fmt(roundMoney(earned - spent))} of this month's income so far.` : `This month's spending is ${fmt(roundMoney(spent - earned))} ahead of income.`);
+    const richest = [...wallets].sort((a, b) => (wBal[b.id] || 0) - (wBal[a.id] || 0))[0];
+    if (richest && (wBal[richest.id] || 0) > 0) out.push(`${richest.name} is holding ${fmt(roundMoney(wBal[richest.id]))}. Guard it well.`);
+    return out;
+  }, [ex, inc, cats, wallets, wBal]);
 
   const dance = () => { sLd(true); setTimeout(() => sLd(false), 1800) };
   // Streak milestone celebration — once per milestone (lastCelebrated guards
@@ -4133,13 +3883,11 @@ export default function Nomad() {
   const confirmCsvImport = () => { if (!csvPreview?.length) return; let imported = 0; const batch = makeBatchTracker(), today = localDateKey(); const defWallet = importWalletId; const defCat = cats[0]?.id || "food"; const defSrc = isrc[0]?.id || "allowance"; let skipped = 0; csvPreview.forEach(row => { const amount = roundMoney(Number(row.amount) || 0); const isBackdated = row.date < today; const balanceDelta = batch.deltaFor(defWallet, row.date, isBackdated); const ok = row.type === "income" ? addI({ id: uid(), amount, sourceId: defSrc, walletId: defWallet, date: row.date, note: (row.note || "").slice(0, 500) }, { balanceDelta }) : addE({ id: uid(), amount, categoryId: row.categoryId || defCat, walletId: defWallet, date: row.date, note: (row.note || "").slice(0, 500) }, { balanceDelta }); if (ok !== false) { imported++; batch.record(defWallet, row.date, row.type === "income" ? amount : -amount); } else skipped++; }); sCsvPreview(null); showT(`Imported ${imported} transaction${imported === 1 ? "" : "s"}${skipped ? ` · ${skipped} skipped (see the messages above)` : ""} — recategorize as needed`, skipped && !imported ? "error" : "success"); };
   // --- Bank statement reconcile: parse CSV → deterministic match against the
   // wallet's ledger (expenses + incomes + transfers + settlements) → review UI
-  // shows only the rows NOMAD has no record of. AI pass is optional and only
-  // sees the leftovers. Imported refs (UTR/cheque) persist so re-uploading the
+  // shows only the rows NOMAD has no record of. Imported refs (UTR/cheque) persist so re-uploading the
   // same statement is a no-op.
   const reconWalletId = reconWallet || importWalletId;
-  // Shared reconcile core: statement rows (from CSV parse, PDF OCR, or a chat
-  // attachment) → deterministic match → recon review state. Returns a summary
-  // for callers that narrate the result themselves (chat) instead of toasting.
+  // Shared reconcile core: statement rows → deterministic match → recon review
+  // state. Returns a summary as well as toasting.
   const runRecon = (rows, { toast = true } = {}) => {
     if (!rows || rows.length === 0) { if (toast) showT("No valid rows found — check the file format", "error"); return null; }
     const wid = reconWalletId;
@@ -4147,95 +3895,31 @@ export default function Nomad() {
     const ledger = buildLedger({ expenses: ex, incomes: inc, transfers: tr, settlements: stl, walletId: wid });
     const { matched, missing, alreadyImported } = reconcile(rows, ledger, { importedRefs: loadImportedRefs(wid) });
     if (!missing.length) { sRecon(null); if (toast) showT(`All caught up — ${matched.length} matched${alreadyImported.length ? `, ${alreadyImported.length} previously imported` : ""}, nothing missing`, "success"); return { walletId: wid, total: rows.length, matched: matched.length, missing: 0, already: alreadyImported.length, missingRows: [] }; }
-    // Candidates for the optional AI pass: unconsumed ledger entries within
-    // ±10 days of the missing rows — wide enough to catch date-drifted logs.
-    const usedEntries = new Set(matched.map(m => m.entry));
-    const t = d => new Date(d + "T12:00:00").getTime();
-    const lo = Math.min(...missing.map(x => t(x.date))) - 10 * 86400000, hi = Math.max(...missing.map(x => t(x.date))) + 10 * 86400000;
-    const candidates = ledger.filter(l => !usedEntries.has(l) && t(l.date) >= lo && t(l.date) <= hi).slice(0, 200).map(l => ({ id: l.id, date: l.date, amount: l.amount, type: `${l.kind} ${l.dir}`, note: l.note }));
     const review = missing.map(row => { const note = (row.note || "").toLowerCase(); const rule = autoRules.find(ru => note.includes(ru.keyword.toLowerCase())); return { ...row, selected: true, categoryId: rule ? rule.categoryId : null, cleanNote: null, ai: null }; });
-    sRecon({ walletId: wid, rows: review, candidates, matchedCount: matched.length, alreadyCount: alreadyImported.length, closing: statementClosingBalance(rows) });
+    sRecon({ walletId: wid, rows: review, matchedCount: matched.length, alreadyCount: alreadyImported.length, closing: statementClosingBalance(rows) });
     if (toast) showT(`${matched.length} matched · ${missing.length} missing — review below`, "info");
     return { walletId: wid, total: rows.length, matched: matched.length, missing: missing.length, already: alreadyImported.length, missingRows: missing };
   };
-  // Statement file → rows. Ordered so the paths that CANNOT fail on a flaky
-  // network / down AI provider run first:
-  // 1. CSV                → parseBankCsv on-device (no network).
-  // 2. Text PDF, GPay/UPI → pdfjs text extraction + parseUpiStatement, both
-  //                        fully on-device. This is the primary PDF path — a
-  //                        GPay statement now parses with ZERO server calls.
-  // 3. Text PDF, other    → extracted text to /api/ai-analyze `statement-parse`
-  //                        (any text provider, not just Gemini).
-  // 4. Scanned PDF/image  → Gemini vision OCR (`type: "statement"`), the only
-  //                        path that can read pixels.
-  const parseStatementText = async (text) => {
-    // Cap client-side to what the server reads anyway (24 KB) — a 12-page
-    // statement over a slow mobile link shouldn't upload more than that.
-    const res = await fetch("/api/ai-analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "statement-parse", text: String(text).slice(0, 24000) }) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Couldn't read the statement");
-    return (data.rows || []).map(r => ({ date: r.date, amount: r.amount, type: r.type, note: r.note || "", ref: r.ref || "" }));
-  };
-  const statementVisionOcr = async (file, { isPdf }) => {
-    let b64, mimeType;
-    if (isPdf) {
-      const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onerror = () => reject(new Error("Failed to read PDF file")); r.onload = () => resolve(r.result); r.readAsDataURL(file); });
-      [, b64] = String(dataUrl).split(",");
-      mimeType = "application/pdf";
-    } else {
-      // Screenshot / photo of a statement — compress to 1400px JPEG so a
-      // full-page screenshot stays under the 2.8 MB backend limit.
-      b64 = await new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
-        const img = new Image();
-        img.onload = () => {
-          const scale = Math.min(1, 1400 / Math.max(img.width, img.height));
-          const c = document.createElement("canvas");
-          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(url);
-          resolve(c.toDataURL("image/jpeg", 0.75).split(",")[1]);
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
-        img.src = url;
-      });
-      mimeType = "image/jpeg";
-    }
-    if (!b64 || b64.length > 2_800_000) throw new Error(isPdf ? "PDF too large — export a shorter date range or use CSV." : "Image too large — try a smaller screenshot.");
-    const res = await fetch("/api/food-vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "statement", imageBase64: b64, mimeType }) });
-    const data = await res.json().catch(() => ({}));
-    // Append the first provider error so a failure is diagnosable from the
-    // chat bubble (e.g. "gemini HTTP 429: quota") instead of a dead generic.
-    if (!res.ok) throw new Error((data.error || "Statement OCR failed") + (Array.isArray(data.details) && data.details[0] ? ` (${String(data.details[0]).slice(0, 120)})` : ""));
-    return (data.rows || []).map(r => ({ date: r.date, amount: r.amount, type: r.type, note: r.note || "", ref: r.ref || "" }));
-  };
+  // Statement file → rows, entirely on this device (no server, no AI):
+  // 1. CSV                → parseBankCsv.
+  // 2. Text PDF / HTML    → pdfjs text extraction (or the HTML table text) +
+  //                         parseUpiStatement.
+  // A screenshot or a scanned PDF has no text to read, so it is refused with a
+  // pointer to the CSV export rather than sent anywhere.
   // Shared text→rows pipeline for any statement that yields plain text (PDF
   // extraction, HTML exports). Returns rows, or null when the text is unusable
   // so the caller can pick its own fallback (vision OCR for PDFs, error for HTML).
   const statementRowsFromText = async (text, kindLabel) => {
     if (!looksLikeText(text)) return null;
-    // Deterministic GPay/UPI-layout parse: no network, no AI, can't be down.
     const localRows = parseUpiStatement(text);
-    if (localRows.length >= 3) return localRows;
-    // Not a recognised UPI layout (or barely matched) → AI text parse. If
-    // the providers are down but the local pass DID find something, prefer
-    // those few real rows over dying.
-    try {
-      const rows = await parseStatementText(text);
-      if (rows.length) return rows;
-    } catch (e) {
-      if (localRows.length) return localRows;
-      // Real text was extracted but no parser could read it — say that,
-      // instead of letting a later fallback fail with a misleading error.
-      throw new Error(`I could read the ${kindLabel}'s text but not its transaction layout (${e?.message || "parse failed"}). A CSV export will work.`);
-    }
-    return localRows.length ? localRows : null;
+    if (localRows.length) return localRows;
+    throw new Error(`I could read the ${kindLabel}'s text but not its transaction layout. A CSV export from your bank will work.`);
   };
   const statementFileToRows = async (file) => {
     const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
     const isImage = /^image\//.test(file.type || "") || /\.(png|jpe?g|webp|heic)$/i.test(file.name || "");
     const isHtml = /\.html?$/i.test(file.name || "") || file.type === "text/html";
-    if (isImage && !isPdf) return statementVisionOcr(file, { isPdf: false });
+    if (isImage && !isPdf) throw new Error("A screenshot can't be read on this device. Export the statement as CSV, PDF or HTML instead.");
     if (isHtml) {
       // BHIM / bank "Transaction History" HTML exports: tables → text lines.
       const rows = await statementRowsFromText(htmlStatementToText(await file.text()), "HTML file");
@@ -4247,8 +3931,8 @@ export default function Nomad() {
     // bank/UPI statements.
     const rows = await statementRowsFromText(await extractPdfText(file), "PDF");
     if (rows) return rows;
-    // No usable text (scanned/image PDF) → vision OCR is the only option left.
-    return statementVisionOcr(file, { isPdf: true });
+    // No usable text: a scanned/image PDF.
+    throw new Error("That PDF is a scan with no readable text. A CSV export from your bank will work.");
   };
   const impRecon = async (file) => {
     if (reconOcrBusy) return;
@@ -4258,50 +3942,6 @@ export default function Nomad() {
     finally { sReconOcrBusy(false); }
   };
   const patchReconRow = (i, patch) => sRecon(p => { if (!p) return p; const next = [...p.rows]; next[i] = { ...next[i], ...patch }; return { ...p, rows: next }; });
-  const reconAi = async () => {
-    if (!recon?.rows.length || reconAiBusy) return;
-    sReconAiBusy(true);
-    try {
-      const res = await fetch("/api/ai-analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "reconcile", rows: recon.rows.map(x => ({ date: x.date, amount: x.amount, type: x.type, note: redact(x.note || "") })), candidates: recon.candidates.map(c => ({ ...c, note: redact(c.note || "") })), categories: cats.map(c => ({ id: c.id, name: c.name })) }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "AI reconcile failed");
-      sRecon(p => { if (!p) return p; const next = [...p.rows]; (data.results || []).forEach(v => { const cur = next[v.index]; if (!cur) return; next[v.index] = { ...cur, ai: v, selected: v.verdict === "matched" ? false : cur.selected, categoryId: cur.categoryId || v.categoryId || null, cleanNote: v.cleanNote || cur.cleanNote }; }); return { ...p, rows: next }; });
-      const provs = Array.isArray(data.providers) && data.providers.length ? data.providers.join(" + ") : null;
-      showT(provs ? `AI consensus (${provs}) done — likely matches unticked, categories suggested` : "AI review done — likely matches unticked, categories suggested", "success");
-    } catch (err) { showT(err.message || "AI reconcile failed", "error"); }
-    finally { sReconAiBusy(false); }
-  };
-  // Chat attachment → reconcile. The lion narrates the deterministic result;
-  // the full tick-and-import review (with consensus AI) lives in Settings.
-  const handleChatFile = async (file) => {
-    if (!file || chatLoading) return;
-    sChatMsgs(p => [...p, { role: "user", content: `📎 ${file.name} — find transactions missing from NOMAD` }]);
-    sChatLoading(true);
-    try {
-      const isCsv = /\.csv$/i.test(file.name || "") || file.type === "text/csv";
-      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
-      const isImage = /^image\//.test(file.type || "") || /\.(png|jpe?g|webp|heic)$/i.test(file.name || "");
-      const isHtml = /\.html?$/i.test(file.name || "") || file.type === "text/html";
-      if (!isCsv && !isPdf && !isImage && !isHtml) throw new Error("Attach your bank/UPI statement as a **CSV**, **PDF**, **HTML export**, or **screenshot** and I'll compare it against everything you've logged.");
-      const rows = await statementFileToRows(file);
-      if (!rows.length) { sChatMsgs(p => [...p, { role: "assistant", content: "I couldn't read any transactions from that file. A **CSV export** from your bank works best. PDFs and screenshots also work — just make sure the transactions are clearly visible." }]); return; }
-      const sum = runRecon(rows, { toast: false });
-      if (!sum) { sChatMsgs(p => [...p, { role: "assistant", content: "Add a wallet first, then I can reconcile against it." }]); return; }
-      const wName = wallets.find(w => w.id === sum.walletId)?.name || "your wallet";
-      const already = sum.already ? `, ${sum.already} previously imported` : "";
-      if (sum.missing === 0) {
-        sChatMsgs(p => [...p, { role: "assistant", content: `**All caught up!** I checked ${sum.total} statement row${sum.total === 1 ? "" : "s"} against **${wName}**: ${sum.matched} matched${already} — nothing missing. 🦁` }]);
-      } else {
-        const lines = sum.missingRows.slice(0, 8).map(x => `• ${x.date} · ${x.type === "income" ? "+" : "−"}${fmt(x.amount)} · ${x.note || "—"}`).join("\n");
-        const more = sum.missing > 8 ? `\n…and ${sum.missing - 8} more` : "";
-        sChatMsgs(p => [...p, { role: "assistant", content: `I compared ${sum.total} statement row${sum.total === 1 ? "" : "s"} against **${wName}**: **${sum.matched} matched**, **${sum.missing} missing** from NOMAD${already}.\n\nMissing:\n${lines}${more}\n\nOpen the review to tick & import. The **AI review** button there asks every configured AI provider and majority-votes the verdicts.`, action: "recon" }]);
-      }
-    } catch (err) {
-      // fetch()'s bare TypeError reads like a bug to users; name the culprit.
-      const msg = /failed to fetch|networkerror|load failed/i.test(err?.message || "") ? "The upload didn't reach the server — your connection dropped mid-way. Try again on a steadier network." : (err.message || "Couldn't process that file — try again or use the Settings → Reconcile uploader.");
-      sChatMsgs(p => [...p, { role: "assistant", content: msg }]);
-    } finally { sChatLoading(false); }
-  };
   const confirmRecon = () => {
     if (!recon) return;
     const sel = recon.rows.filter(x => x.selected);
@@ -4319,73 +3959,6 @@ export default function Nomad() {
     if (refs.length) saveImportedRefs(wid, refs);
     sRecon(null);
     showT(`Reconciled — imported ${imported} missing transaction${imported === 1 ? "" : "s"}`, "success");
-  };
-  const impLedger = async (file) => {
-    if (ledgerLoading) return;
-    sLedgerLoading(true); sLedgerPreview(null);
-    try {
-      // Compress to 800px JPEG (same as scanReceipt) so phone photos don't
-      // blow the 2.8 MB backend limit. PDFs sent through unchanged — only
-      // images need compression.
-      const isPdf = file?.type === "application/pdf";
-      let imageBase64, mimeType;
-      if (isPdf) {
-        const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onerror = reject; r.onload = () => resolve(r.result); r.readAsDataURL(file); });
-        const [, b64] = String(dataUrl).split(",");
-        imageBase64 = b64;
-        mimeType = "application/pdf";
-      } else {
-        const url = URL.createObjectURL(file);
-        try {
-          const compressed = await new Promise((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => {
-              if (!img.width || !img.height) { reject(new Error("Image has zero dimensions.")); return; }
-              const scale = Math.min(1, 800 / Math.max(img.width, img.height));
-              const w = Math.round(img.width * scale);
-              const h = Math.round(img.height * scale);
-              const canvas = document.createElement("canvas");
-              canvas.width = w; canvas.height = h;
-              canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-              resolve(canvas.toDataURL("image/jpeg", 0.7));
-            };
-            img.onerror = () => reject(new Error("Image load failed."));
-            img.src = url;
-          });
-          imageBase64 = compressed.replace(/^data:image\/jpeg;base64,/, "");
-          mimeType = "image/jpeg";
-        } finally { URL.revokeObjectURL(url); }
-      }
-      const r = await fetch("/api/food-vision", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "ledger", imageBase64, mimeType }) });
-      const d = await apiJson(r);
-      if (!r.ok) throw new Error(d.error || "Ledger OCR failed");
-      if (!Array.isArray(d.entries) || d.entries.length === 0) { showT("No entries detected in photo", "info"); return; }
-      sLedgerPreview(d.entries);
-      showT(`Found ${d.entries.length} entries — review and confirm`, "info");
-    } catch (e) {
-      showT(e.message || "Failed to read photo", "error");
-    } finally {
-      sLedgerLoading(false);
-    }
-  };
-  const confirmLedgerImport = () => {
-    if (!ledgerPreview?.length) return;
-    let imported = 0;
-    const batch = makeBatchTracker(), today = localDateKey();
-    ledgerPreview.forEach(en => {
-      const amount = roundMoney(Number(en.amount) || 0);
-      if (amount <= 0 || !en.date) return;
-      const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(en.date) ? en.date : localDateKey();
-      const noteStr = (en.note || "").slice(0, 500);
-      const wid = importWalletId;
-      const balanceDelta = batch.deltaFor(wid, dateOk, dateOk < today);
-      const ok = en.type === "income"
-        ? addI({ id: uid(), amount, sourceId: isrc[0]?.id || "allowance", walletId: wid, date: dateOk, note: noteStr }, { balanceDelta })
-        : addE({ id: uid(), amount, categoryId: cats[0]?.id || "food", walletId: wid, date: dateOk, note: noteStr }, { balanceDelta });
-      if (ok !== false) { imported++; batch.record(wid, dateOk, en.type === "income" ? amount : -amount); }
-    });
-    sLedgerPreview(null);
-    showT(`Imported ${imported} of ${ledgerPreview.length} entries — recategorize as needed`, "success");
   };
   // Any wallet can be removed — the built-in UPI Lite, Bank and Cash too — once
   // nothing points at it. Rows written before wallets were editable carry NO
@@ -4724,7 +4297,7 @@ button{transition:transform 0.1s ease,opacity 0.15s ease}button:active{transform
 `}</style>
 
     {(!online || pendingSync > 0) && <div data-nmb="" style={{ position: "sticky", top: 0, zIndex: 120, margin: "0 12px 10px", padding: "8px 12px", borderRadius: 14, background: online ? (dm ? "#2A2208" : "#FFF3D6") : (dm ? "#2B1210" : "#FDE7E4"), border: `1px solid ${online ? (dm ? "#6B5A1A" : "#F1C96B") : (dm ? "#6B2F28" : "#E7A39B")}`, color: online ? (dm ? "#E8C15A" : "#7A5600") : (dm ? "#E89B8B" : "#9F3E33"), fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, letterSpacing: "0.01em", textAlign: "center" }}>{!online ? "Offline. Changes sync later." : `Saving ${getPendingSyncSummary().label || (pendingSync + " change" + (pendingSync === 1 ? "" : "s"))}…`}</div>}
-    {localMode && localBanner && <div data-nmb="" style={{ position: "sticky", top: 0, zIndex: 120, margin: "0 12px 10px", padding: "8px 12px", borderRadius: 14, background: dm ? "#2A2208" : "#FFF3D6", border: `1px solid ${dm ? "#6B5A1A" : "#F1C96B"}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, color: dm ? "#E8C15A" : "#7A5600" }}>📦 Local-only mode. Add credentials for cloud sync + AI.</span><div style={{ display: "flex", gap: 6, flexShrink: 0 }}><button onClick={() => setShowSetup(true)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, background: "#7C4A2A", border: "none", color: "#fff", borderRadius: 6, padding: "3px 8px", cursor: "pointer" }}>Setup</button><button onClick={() => sLocalBanner(false)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, background: "none", border: "none", color: dm ? "#E8C15A" : "#7A5600", cursor: "pointer", opacity: 0.6 }}>✕</button></div></div>}
+    {localMode && localBanner && <div data-nmb="" style={{ position: "sticky", top: 0, zIndex: 120, margin: "0 12px 10px", padding: "8px 12px", borderRadius: 14, background: dm ? "#2A2208" : "#FFF3D6", border: `1px solid ${dm ? "#6B5A1A" : "#F1C96B"}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, color: dm ? "#E8C15A" : "#7A5600" }}>📦 Local-only mode. Add credentials for cloud sync.</span><div style={{ display: "flex", gap: 6, flexShrink: 0 }}><button onClick={() => setShowSetup(true)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, background: "#7C4A2A", border: "none", color: "#fff", borderRadius: 6, padding: "3px 8px", cursor: "pointer" }}>Setup</button><button onClick={() => sLocalBanner(false)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, background: "none", border: "none", color: dm ? "#E8C15A" : "#7A5600", cursor: "pointer", opacity: 0.6 }}>✕</button></div></div>}
     {staleData && <div data-nmb="" style={{ position: "sticky", top: 0, zIndex: 120, margin: "0 12px 10px", padding: "8px 12px", borderRadius: 14, background: "#EDE9FE", border: "1px solid #A78BFA50", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, color: "#4C1D95" }}>Another tab updated data.</span><div style={{ display: "flex", gap: 6, flexShrink: 0 }}><button onClick={() => window.location.reload()} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, background: "#7C3AED", border: "none", color: "#fff", borderRadius: 6, padding: "3px 8px", cursor: "pointer" }}>Reload</button><button onClick={() => sStaleData(false)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, background: "none", border: "none", color: "#4C1D95", cursor: "pointer", opacity: 0.6 }}>✕</button></div></div>}
     {swUpdate && <div data-nmb="" style={{ position: "sticky", top: 0, zIndex: 121, margin: "0 12px 10px", padding: "8px 12px", borderRadius: 14, background: "#ECFDF5", border: "1px solid #6BAA7550", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, color: "#065F46", display: "flex", alignItems: "center", gap: 6 }}><Confetti size={16} weight="fill" />App updated — reload to see changes.</span><div style={{ display: "flex", gap: 6, flexShrink: 0 }}><button onClick={() => { try { sessionStorage.setItem("nomad-sw-accept", "1"); } catch { /* storage blocked — fallback reload below still works */ } navigator.serviceWorker.getRegistration().then(reg => { if (reg?.waiting) reg.waiting.postMessage("SKIP_WAITING"); else window.location.reload(); }).catch(() => window.location.reload()); }} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, background: "var(--pos)", border: "none", color: "#fff", borderRadius: 6, padding: "3px 8px", cursor: "pointer" }}>Reload</button><button onClick={() => sSwUpdate(false)} style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, background: "none", border: "none", color: "#065F46", cursor: "pointer", opacity: 0.6 }}>✕</button></div></div>}
 
@@ -4790,7 +4363,7 @@ button{transition:transform 0.1s ease,opacity 0.15s ease}button:active{transform
         {loaded && ex.length === 0 && inc.length === 0 && <div style={{ ...cc, padding: "18px 20px", marginBottom: 14, borderLeft: "3px solid var(--acc)" }}><div style={{ fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: "var(--text)", marginBottom: 6, display: "flex", alignItems: "center", gap: 6 }}><HandWaving size={16} weight="fill" />Welcome to NOMAD</div><div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.6, marginBottom: 12 }}>Track expenses, income, and recurring bills.<br />Tap <strong>Add</strong> below to log your first transaction.</div><div style={{ display: "flex", gap: 8 }}><button onClick={() => sTab("add")} style={{ flex: 1, padding: "9px", border: "none", borderRadius: 9, background: "var(--neg)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>+ Add Expense</button><button onClick={() => sTab("settings")} style={{ padding: "9px 14px", border: "1.5px solid var(--border)", borderRadius: 9, background: "var(--card)", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Settings</button></div></div>}
 
 
-        <LionM balance={mBal} dancing={ld} aiMsg={lionMsg} aiLoading={lionMsgLoading} onTap={() => sChatOpen(true)} />
+        <LionM balance={mBal} dancing={ld} lines={lionLines} onTap={dance} />
         {(() => { const sl = scoreLabel(finScore.score); return <div style={{ ...cc, padding: "10px 16px", marginBottom: 12 }}><div onClick={() => sScoreOpen(o => !o)} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}><div style={{ width: 44, height: 44, borderRadius: "50%", border: `2.5px solid ${sl.color}`, background: tint(sl.color, "18"), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><span style={{ fontFamily: "var(--font-h)", fontSize: 15, fontWeight: 800, color: sl.color }}>{finScore.score}</span></div><div style={{ flex: 1 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, color: "var(--text)" }}>Health Score — {sl.label}</div><div style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>Savings · Bills · Spread · Logging</div></div><span style={{ fontSize: 10, color: "var(--muted)", transition: "transform 0.2s", display: "inline-block", transform: scoreOpen ? "rotate(0deg)" : "rotate(-90deg)" }}>▾</span></div>{scoreOpen && <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>{[{ label: "Savings", score: finScore.breakdown.savings, max: 35, hint: "income vs spending" }, { label: "Bills", score: finScore.breakdown.bills, max: 25, hint: "recurring bills" }, { label: "Spread", score: finScore.breakdown.spread, max: 20, hint: "category diversity" }, { label: "Logging", score: finScore.breakdown.logging, max: 20, hint: "days tracked" }].map(({ label, score: sc, max, hint }) => { const pct = Math.round(sc / max * 100); const bc = pct >= 80 ? "var(--pos)" : pct >= 50 ? "var(--warn)" : "var(--neg)"; return <div key={label}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}><span style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 600, color: "var(--text)" }}>{label}</span><span style={{ fontSize: 10, color: "var(--muted)" }}>{sc}/{max} · {hint}</span></div><div style={{ height: 4, borderRadius: 2, background: "var(--border)" }}><div style={{ height: "100%", width: `${pct}%`, background: bc, borderRadius: 2 }} /></div></div>; })}</div>}</div>; })()}
         {stalePersonal.length > 0 && (() => { const owed = stalePersonal.filter(s => s.direction === "owed"); const owe = stalePersonal.filter(s => s.direction === "owe"); const owedTot = owed.reduce((t, s) => t + (s.amount - (stl||[]).filter(x => x.splitId === s.id).reduce((u, x) => u + settlementNetAmount(x), 0)), 0); const oweTot = owe.reduce((t, s) => t + (s.amount - (stl||[]).filter(x => x.splitId === s.id).reduce((u, x) => u + settlementNetAmount(x), 0)), 0); return <div onClick={() => { sTab("add"); sAddSeg("iou"); }} style={{ ...cc, padding: "12px 14px", marginBottom: 12, border: "1.5px solid #F4A261", background: "#F4A26115", cursor: "pointer", display: "flex", alignItems: "center", gap: 10 }}><IconClock size={20} color="var(--danger)" style={{ flexShrink: 0 }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, color: "var(--danger)" }}>{stalePersonal.length} IOU{stalePersonal.length === 1 ? "" : "s"} pending 2+ days</div><div style={{ fontSize: 11, color: "var(--ts)", fontFamily: "var(--font-b)", marginTop: 2 }}>{owed.length > 0 && <span style={{ color: "var(--pos)" }}>Owed {fmt(owedTot)}</span>}{owed.length > 0 && owe.length > 0 && " · "}{owe.length > 0 && <span style={{ color: "var(--neg)" }}>You owe {fmt(oweTot)}</span>}</div></div><IconChevronRight size={18} color="var(--muted)" /></div>; })()}
         {/* IOU summary card — MUST mirror IOUWallet's personMap scope (personal IOUs + IOUs of explicitly ACTIVE events; completed / deleted / legacy-status events excluded) so this net and the wallet's Net tile always agree. */}
@@ -4802,7 +4375,6 @@ button{transition:transform 0.1s ease,opacity 0.15s ease}button:active{transform
             have nothing to say, and they still show as sub-labels once it exists. */}
         {(writeOffs.lost > 0.005 || writeOffs.forgiven > 0.005) && <div style={{ ...cc, padding: "14px 16px", marginBottom: 14, position: "relative", overflow: "hidden" }}><div style={{ position: "absolute", bottom: 0, right: 0, width: 60, height: 3, borderRadius: "3px 0 0 0", background: "#F4A261" }} /><div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10 }}><IconPlayerSkipForward size={14} color="#F4A261" /><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "#F4A261", fontWeight: 700, letterSpacing: "0.5px" }}>Write-offs</div></div><div style={{ display: "flex", gap: 10 }}><div style={{ flex: 1, textAlign: "center", padding: "10px 8px", background: "#E07A5F10", borderRadius: 12, border: "1px solid #E07A5F20" }}><div style={{ fontSize: 9, color: "var(--neg)", fontFamily: "var(--font-h)", fontWeight: 600, letterSpacing: "0.5px", marginBottom: 3 }}>WRITTEN OFF</div><div style={{ fontSize: 16, fontWeight: 700, fontFamily: "var(--font-h)", color: "var(--neg)" }}>{fmt(writeOffs.lost)}</div><div style={{ fontSize: 9, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 2 }}>{writeOffs.recovered > 0 ? `given up · ${fmt(writeOffs.recovered)} recovered` : "owed to you, given up"}</div></div><div style={{ flex: 1, textAlign: "center", padding: "10px 8px", background: "#6BAA7510", borderRadius: 12, border: "1px solid #6BAA7520" }}><div style={{ fontSize: 9, color: "var(--pos)", fontFamily: "var(--font-h)", fontWeight: 600, letterSpacing: "0.5px", marginBottom: 3 }}>FORGIVEN</div><div style={{ fontSize: 16, fontWeight: 700, fontFamily: "var(--font-h)", color: "var(--pos)" }}>{fmt(writeOffs.forgiven)}</div><div style={{ fontSize: 9, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 2 }}>{writeOffs.overpaid > 0 ? `waived · ${fmt(writeOffs.overpaid)} repaid extra` : "your debt waived"}</div></div></div><div style={{ fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 8, textAlign: "center" }}>{Math.abs(writeOffs.net) < 0.005 ? "Net even — what you gave up and what was waived cancel out" : `Net ${writeOffs.net > 0 ? "gain" : "loss"} ${fmt(Math.abs(writeOffs.net))}`} · non-cash, excluded from wallet balances · settle overpays offset these</div>{writeOffs.items.length > 0 && <button onClick={() => sWoOpen(o => !o)} aria-expanded={woOpen} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, width: "100%", marginTop: 10, padding: "8px", borderRadius: 10, border: "1px solid var(--border)", background: "transparent", color: "var(--text)", fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: 600, cursor: "pointer" }}>{woOpen ? "Hide the list" : `See all ${writeOffs.items.length}`}{woOpen ? <CaretUp size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}</button>}
           {woOpen && [["owed", "Written off", "Owed to you — you gave up on it", "var(--neg)"], ["owe", "Forgiven", "You owed it — they let it go", "var(--pos)"]].map(([dir, label, sub, col]) => { const rows = writeOffs.items.filter(w => w.direction === dir); if (!rows.length) return null; return <div key={dir} style={{ marginTop: 12, textAlign: "left" }}><div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}><span style={{ fontFamily: "var(--font-h)", fontSize: 11, fontWeight: 700, color: col, letterSpacing: "0.4px" }}>{label.toUpperCase()} · {rows.length}</span><span style={{ fontFamily: "var(--font-b)", fontSize: 10, color: "var(--muted)" }}>{sub}</span></div>{rows.map(w => <div key={w.id} role="button" tabIndex={0} onClick={() => { sIouFocus(w.name || null); sAddSeg("iou"); sTab("add"); }} onKeyDown={e => { if (e.key === "Enter") { sIouFocus(w.name || null); sAddSeg("iou"); sTab("add"); } }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 0", borderTop: "1px dashed var(--border)", cursor: "pointer" }}><div style={{ minWidth: 0, flex: 1 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 600, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{w.name || "Someone"}{w.note ? <span style={{ fontWeight: 400, color: "var(--muted)" }}> · {w.note}</span> : null}</div><div style={{ fontFamily: "var(--font-b)", fontSize: 10, color: "var(--muted)", marginTop: 1 }}>{[w.date ? dl(w.date) : null, w.eventName, w.paid > 0.005 ? `${fmt(w.paid)} of ${fmt(w.amount)} was paid` : null].filter(Boolean).join(" · ")}</div></div><span style={{ fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: col, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{fmt(w.rem)}</span></div>)}</div>; })}</div>}
-        {(() => { const accent = "var(--acc2)"; const NARR_DAYS = narPeriod === "week" ? 7 : narPeriod === "quarter" ? 90 : 30; const genNarrative = async () => { sAiNarrLoading(true); try { const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - NARR_DAYS); const c = localDateKey(cutoff); const nEx = ex.filter(e => String(e.date || "") >= c); const nInc = inc.filter(i => String(i.date || "") >= c); if (nEx.length === 0 && nInc.length === 0) { showT(`No transactions in the last ${NARR_DAYS} days`, "info"); sAiNarrLoading(false); return; } const body = { mode: "narrative", period: `last ${NARR_DAYS} days`, expenses: redactTransactions(nEx), incomes: redactTransactions(nInc) }; const r = await fetch("/api/ai-analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const data = await apiJson(r); if (!r.ok) throw new Error(data.error || "AI narrative failed"); const result = { headline: data.headline, body: data.body, highlights: data.highlights || [], period: narPeriod, ts: Date.now() }; sAiNarr(result); try { localStorage.setItem("nomad-ai-narrative", JSON.stringify(result)); } catch { /* quota */ } } catch (e) { showT(e.message || "AI narrative unavailable", "error"); } finally { sAiNarrLoading(false); } }; return <div style={{ ...cc, padding: "12px 14px", marginBottom: 14, borderLeft: `3px solid ${accent}` }}><div onClick={() => sAiOpen(o => !o)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: aiOpen ? 10 : 0, cursor: "pointer" }}><div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}><Sparkle size={14} weight="fill" color={accent} /><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: accent, fontWeight: 700, letterSpacing: "0.5px" }}>AI Narrative</div>{aiNarr && <span style={{ fontSize: 9, color: "var(--muted)", fontFamily: "var(--font-h)", whiteSpace: "nowrap" }}>{aiNarr.period || ""} · {Math.round((Date.now() - aiNarr.ts) / 60000)}m</span>}</div><span style={{ fontSize: 10, color: "var(--muted)", transition: "transform 0.2s", display: "inline-block", transform: aiOpen ? "rotate(0deg)" : "rotate(-90deg)" }}>▾</span></div>{aiOpen && <><div style={{ display: "flex", gap: 4, marginBottom: 8 }}>{["week", "month", "quarter"].map(p => <button key={p} onClick={() => sNarPeriod(p)} style={{ flex: 1, padding: "6px 10px", borderRadius: 8, border: `1.5px solid ${narPeriod === p ? accent : "var(--border)"}`, background: narPeriod === p ? tint(accent, "18") : "var(--card)", color: narPeriod === p ? accent : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 11, fontWeight: 600, cursor: "pointer", textTransform: "capitalize" }}>{p}</button>)}</div><button onClick={genNarrative} disabled={aiNarrLoading} style={{ width: "100%", padding: "9px", borderRadius: 9, border: `1.5px solid ${accent}`, background: aiNarrLoading ? "var(--border)" : tint(accent, "15"), color: accent, fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: aiNarrLoading ? "default" : "pointer", marginBottom: aiNarr ? 10 : 0 }}>{aiNarrLoading ? "Writing…" : aiNarr ? `Regenerate ${narPeriod} narrative` : `Generate ${narPeriod} narrative`}</button>{aiNarr && <div style={{ padding: "9px 11px", background: "var(--bg)", borderRadius: 8, borderLeft: `2px solid ${accent}` }}>{aiNarr.headline && <div style={{ fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 800, color: "var(--text)", marginBottom: 6 }}>{aiNarr.headline}</div>}{aiNarr.body && <div style={{ fontSize: 11.5, color: "var(--ts)", lineHeight: 1.55, marginBottom: (aiNarr.highlights || []).length ? 8 : 0, whiteSpace: "pre-line" }}>{aiNarr.body}</div>}{(aiNarr.highlights || []).length > 0 && <ul style={{ paddingLeft: 16, margin: 0 }}>{aiNarr.highlights.map((h, i) => <li key={i} style={{ fontSize: 11, color: "var(--ts)", marginBottom: 3, lineHeight: 1.4 }}>{h}</li>)}</ul>}</div>}</>}</div>; })()}
         {(() => { const cm = localDateKey().slice(0, 7), mE = exAll.filter(e => mk(e.date) === cm), fixT = mE.filter(isFix).reduce((s, e) => s + e.amount, 0), flxT = mE.filter(e => !isFix(e)).reduce((s, e) => s + e.amount, 0), tot = fixT + flxT, fixP = tot > 0 ? Math.round(fixT / tot * 100) : 0, flxP = 100 - fixP; return <div style={{ ...cc, padding: "16px 18px", marginBottom: 14, position: "relative", overflow: "hidden" }}><div style={{ position: "absolute", bottom: 0, right: 0, width: 60, height: 3, borderRadius: "3px 0 0 0", background: "var(--acc2)" }} /><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--acc2)", fontWeight: 700, letterSpacing: "0.5px" }}>Fixed vs Flexible</div><div style={{ fontSize: 10, color: "var(--muted)", fontFamily: "var(--font-h)" }}>This Month</div></div>{tot === 0 ? <p style={{ color: "var(--muted)", fontSize: 13, textAlign: "center", padding: "8px 0" }}>No expenses this month</p> : <><div style={{ height: 8, borderRadius: 4, background: "var(--warn)", overflow: "hidden", marginBottom: 10 }}><div style={{ height: "100%", width: `${fixP}%`, background: "var(--acc2)", borderRadius: 4 }} /></div><div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}><div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ width: 8, height: 8, borderRadius: 2, background: "var(--acc2)", flexShrink: 0 }} /><span style={{ fontSize: 12, fontFamily: "var(--font-h)", color: "var(--ts)" }}>Fixed</span></div><span style={{ fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 600, color: "var(--text)" }}>{fmt(fixT)} <span style={{ color: "var(--muted)", fontWeight: 400 }}>({fixP}%)</span></span></div><div style={{ display: "flex", justifyContent: "space-between" }}><div style={{ display: "flex", alignItems: "center", gap: 6 }}><div style={{ width: 8, height: 8, borderRadius: 2, background: "var(--warn)", flexShrink: 0 }} /><span style={{ fontSize: 12, fontFamily: "var(--font-h)", color: "var(--ts)" }}>Flexible</span></div><span style={{ fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 600, color: "var(--text)" }}>{fmt(flxT)} <span style={{ color: "var(--muted)", fontWeight: 400 }}>({flxP}%)</span></span></div></>}</div> })()}
         {(budgetStatus.length > 0 || budgetTotal) && <div style={{ ...cc, padding: "16px 18px", marginBottom: 14, position: "relative", overflow: "hidden" }}><div style={{ position: "absolute", bottom: 0, right: 0, width: 60, height: 3, borderRadius: "3px 0 0 0", background: "var(--acc)" }} /><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--acc)", fontWeight: 700, letterSpacing: "0.5px" }}>{budgetPeriodLabel(budgetView.period).replace("This ", "")[0].toUpperCase() + budgetPeriodLabel(budgetView.period).replace("This ", "").slice(1)} Budgets{budgetView.rollover ? " · rollover" : ""}</div><button onClick={() => { sTab("settings"); sBudgetSettingsOpen(true); }} style={{ fontSize: 10, color: "var(--acc)", fontFamily: "var(--font-h)", fontWeight: 600, background: "none", border: "none", cursor: "pointer", padding: 0 }}>Edit ›</button></div>{budgetTotal && (() => { const t = budgetTotal; const bc = t.pct >= 100 ? "var(--danger)" : t.pct >= 80 ? "var(--warn)" : "var(--pos)"; return <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: "1px solid var(--border)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 5 }}>
@@ -4995,18 +4567,17 @@ const activeCount = [hMinAmt, hMaxAmt, hDateFrom, hDateTo, hType !== "all" ? "x"
           </div>
           <button onClick={expCSV} style={{ width: "100%", padding: "11px", border: "1.5px solid var(--border)", borderRadius: 10, background: "var(--card)", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600 }}>Plain CSV (all time)</button>
           <p style={{ fontSize: 11.5, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>Spreadsheet opens in Excel, Sheets or Numbers — one tab per kind, amounts as real numbers. Statement opens a printable page; use your browser&apos;s Save as PDF. CSV is the flat dump for ChatGPT or Claude.</p></div>
-        <div style={{ ...cc, padding: 20, marginBottom: 14 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--muted)", marginBottom: 14, letterSpacing: "0.5px", fontWeight: 600 }}>Backup & Restore</div><div style={{ display: "flex", gap: 8, marginBottom: 8 }}><button onClick={expBackup} style={{ flex: 1, padding: "13px", border: "none", borderRadius: 10, background: "var(--pos)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600 }}>Backup</button><label style={{ flex: 1, padding: "13px", border: "1.5px solid var(--acc)", borderRadius: 10, background: "#7B8CDE12", color: "var(--acc)", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600, textAlign: "center" }}>Restore<input type="file" accept=".json" onChange={e => { if (e.target.files[0]) impBackup(e.target.files[0]); e.target.value = "" }} style={{ display: "none" }} /></label></div><label style={{ display: "block", width: "100%", padding: "11px", border: "1.5px solid var(--gold)", borderRadius: 10, background: "#C9A96E12", color: "var(--gold)", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600, textAlign: "center", marginBottom: 8, boxSizing: "border-box" }}>Import Bank CSV<input type="file" accept=".csv" onChange={e => { if (e.target.files[0]) impCsv(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} /></label><label style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "11px", border: "1.5px solid var(--acc2)", borderRadius: 10, background: ledgerLoading ? "var(--border)" : "#A78BFA12", color: "var(--acc2)", fontFamily: "var(--font-h)", fontSize: 13, cursor: ledgerLoading ? "default" : "pointer", fontWeight: 600, textAlign: "center", marginBottom: 8, boxSizing: "border-box", opacity: ledgerLoading ? 0.7 : 1 }}><Robot size={14} weight="fill" />{ledgerLoading ? "Reading photo…" : "Import from ledger photo (AI)"}<input type="file" accept="image/*" capture="environment" disabled={ledgerLoading} onChange={e => { if (e.target.files[0]) impLedger(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} /></label>{ledgerPreview && <div style={{ background: "var(--bg)", borderRadius: 10, padding: "12px 14px", marginBottom: 8, border: "1px solid #A78BFA40" }}><div style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--acc2)", marginBottom: 8 }}>LEDGER PREVIEW — {ledgerPreview.length} ENTRIES</div>{ledgerPreview.slice(0, 6).map((en, i) => <div key={i} style={{ fontSize: 11, color: "var(--ts)", marginBottom: 4, display: "flex", gap: 8, justifyContent: "space-between" }}><span style={{ color: en.type === "income" ? "var(--pos)" : "var(--neg)", fontWeight: 700, flexShrink: 0 }}>{en.type === "income" ? "+" : "−"}₹{en.amount}</span><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{en.note || "—"}</span><span style={{ flexShrink: 0 }}>{en.date || "?"}</span></div>)}{ledgerPreview.length > 6 && <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 4 }}>…and {ledgerPreview.length - 6} more</div>}<div style={{ fontSize: 10, color: "var(--muted)", marginTop: 6, marginBottom: 8 }}>Imported entries land in {cats[0]?.name || "the first category"} / {isrc[0]?.name || "the first source"}, {wallets.find(w => w.id === importWalletId)?.name || "Bank"} wallet. Recategorize after import.</div><div style={{ display: "flex", gap: 8 }}><button onClick={confirmLedgerImport} style={{ flex: 2, padding: "10px", border: "none", borderRadius: 8, background: "var(--acc2)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Import {ledgerPreview.length} entries</button><button onClick={() => sLedgerPreview(null)} style={{ flex: 1, padding: "10px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer" }}>Cancel</button></div></div>}{csvPreview && <div style={{ background: "var(--bg)", borderRadius: 10, padding: "12px 14px", marginBottom: 8, border: "1px solid #C9A96E40" }}><div style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--gold)", marginBottom: 8 }}>PREVIEW — {csvPreview.length} ROWS</div>{csvPreview.slice(0, 4).map((r, i) => <div key={i} style={{ fontSize: 11, color: "var(--ts)", marginBottom: 4, display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center" }}><span style={{ color: r.type === "income" ? "var(--pos)" : "var(--neg)", fontWeight: 700, flexShrink: 0 }}>{r.type === "income" ? "+" : "−"}₹{r.amount}</span><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.note || "—"}</span>{r.categoryId && <span style={{ fontSize: 9, color: "var(--pos)", fontFamily: "var(--font-h)", fontWeight: 700, flexShrink: 0, background: "#6BAA7518", padding: "1px 5px", borderRadius: 4 }}>{cats.find(c => c.id === r.categoryId)?.name}</span>}<span style={{ flexShrink: 0, color: "var(--muted)" }}>{r.date}</span></div>)}{csvPreview.length > 4 && <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 4 }}>…and {csvPreview.length - 4} more</div>}<div style={{ fontSize: 10, color: "var(--muted)", marginTop: 6, marginBottom: 8 }}>Expenses → {cats[0]?.name || "Food"} category, {wallets.find(w => w.id === importWalletId)?.name || "Bank"} wallet. Income → {isrc[0]?.name || "Allowance"} source. Recategorize after import.</div><div style={{ display: "flex", gap: 8 }}><button onClick={confirmCsvImport} style={{ flex: 2, padding: "10px", border: "none", borderRadius: 8, background: "var(--pos)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Import {csvPreview.length} transactions</button><button onClick={() => sCsvPreview(null)} style={{ flex: 1, padding: "10px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer" }}>Cancel</button></div></div>}<p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.6, fontStyle: "italic" }}>Backup saves all data as JSON. Restore replaces current data. Import CSV adds bank statement transactions.</p></div>
+        <div style={{ ...cc, padding: 20, marginBottom: 14 }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--muted)", marginBottom: 14, letterSpacing: "0.5px", fontWeight: 600 }}>Backup & Restore</div><div style={{ display: "flex", gap: 8, marginBottom: 8 }}><button onClick={expBackup} style={{ flex: 1, padding: "13px", border: "none", borderRadius: 10, background: "var(--pos)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600 }}>Backup</button><label style={{ flex: 1, padding: "13px", border: "1.5px solid var(--acc)", borderRadius: 10, background: "#7B8CDE12", color: "var(--acc)", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600, textAlign: "center" }}>Restore<input type="file" accept=".json" onChange={e => { if (e.target.files[0]) impBackup(e.target.files[0]); e.target.value = "" }} style={{ display: "none" }} /></label></div><label style={{ display: "block", width: "100%", padding: "11px", border: "1.5px solid var(--gold)", borderRadius: 10, background: "#C9A96E12", color: "var(--gold)", fontFamily: "var(--font-h)", fontSize: 13, cursor: "pointer", fontWeight: 600, textAlign: "center", marginBottom: 8, boxSizing: "border-box" }}>Import Bank CSV<input type="file" accept=".csv" onChange={e => { if (e.target.files[0]) impCsv(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} /></label>{csvPreview && <div style={{ background: "var(--bg)", borderRadius: 10, padding: "12px 14px", marginBottom: 8, border: "1px solid #C9A96E40" }}><div style={{ fontSize: 11, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--gold)", marginBottom: 8 }}>PREVIEW — {csvPreview.length} ROWS</div>{csvPreview.slice(0, 4).map((r, i) => <div key={i} style={{ fontSize: 11, color: "var(--ts)", marginBottom: 4, display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center" }}><span style={{ color: r.type === "income" ? "var(--pos)" : "var(--neg)", fontWeight: 700, flexShrink: 0 }}>{r.type === "income" ? "+" : "−"}₹{r.amount}</span><span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.note || "—"}</span>{r.categoryId && <span style={{ fontSize: 9, color: "var(--pos)", fontFamily: "var(--font-h)", fontWeight: 700, flexShrink: 0, background: "#6BAA7518", padding: "1px 5px", borderRadius: 4 }}>{cats.find(c => c.id === r.categoryId)?.name}</span>}<span style={{ flexShrink: 0, color: "var(--muted)" }}>{r.date}</span></div>)}{csvPreview.length > 4 && <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 4 }}>…and {csvPreview.length - 4} more</div>}<div style={{ fontSize: 10, color: "var(--muted)", marginTop: 6, marginBottom: 8 }}>Expenses → {cats[0]?.name || "Food"} category, {wallets.find(w => w.id === importWalletId)?.name || "Bank"} wallet. Income → {isrc[0]?.name || "Allowance"} source. Recategorize after import.</div><div style={{ display: "flex", gap: 8 }}><button onClick={confirmCsvImport} style={{ flex: 2, padding: "10px", border: "none", borderRadius: 8, background: "var(--pos)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Import {csvPreview.length} transactions</button><button onClick={() => sCsvPreview(null)} style={{ flex: 1, padding: "10px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer" }}>Cancel</button></div></div>}<p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.6, fontStyle: "italic" }}>Backup saves all data as JSON. Restore replaces current data. Import CSV adds bank statement transactions.</p></div>
         <div style={{ ...cc, padding: 20, marginBottom: 14 }}>
           <div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--muted)", marginBottom: 6, letterSpacing: "0.5px", fontWeight: 600 }}>RECONCILE BANK STATEMENT</div>
-          <p style={{ fontSize: 12, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.5, marginBottom: 12 }}>Upload your bank statement — CSV or PDF (GPay/PhonePe/bank e-statement, read by AI). NOMAD compares it against everything logged (expenses, income, transfers, settlements) and shows only the entries you forgot to log — nothing imports without your tick.</p>
+          <p style={{ fontSize: 12, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.5, marginBottom: 12 }}>Upload your bank statement as CSV, PDF or HTML (GPay, PhonePe or a bank e-statement), read on this device. NOMAD compares it against everything logged (expenses, income, transfers, settlements) and shows only the entries you forgot to log — nothing imports without your tick.</p>
           <div style={{ display: "flex", gap: 8, marginBottom: recon ? 12 : 0 }}><select value={reconWalletId || ""} onChange={e => { sReconWallet(e.target.value); sRecon(null); }} style={{ flex: 1, padding: "11px 10px", borderRadius: 10, border: "1.5px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 600 }}>{wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select><label style={{ flex: 1.4, padding: "11px", border: "1.5px solid var(--acc)", borderRadius: 10, background: reconOcrBusy ? "var(--border)" : "#7B8CDE12", color: "var(--acc)", fontFamily: "var(--font-h)", fontSize: 13, cursor: reconOcrBusy ? "default" : "pointer", fontWeight: 600, textAlign: "center", boxSizing: "border-box", opacity: reconOcrBusy ? 0.7 : 1 }}>{reconOcrBusy ? "Reading statement…" : "Upload CSV / PDF / HTML"}<input type="file" accept=".csv,.pdf,.html,.htm,application/pdf,text/html" disabled={reconOcrBusy} onChange={e => { if (e.target.files[0]) impRecon(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} /></label></div>
           {recon && <div style={{ background: "var(--bg)", borderRadius: 10, padding: "12px 14px", border: "1px solid #7B8CDE40" }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}><span style={{ fontSize: 10, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--pos)", background: "#6BAA7518", padding: "2px 7px", borderRadius: 5 }}>{recon.matchedCount} MATCHED</span><span style={{ fontSize: 10, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--neg)", background: "#E07A5F18", padding: "2px 7px", borderRadius: 5 }}>{recon.rows.length} MISSING</span>{recon.alreadyCount > 0 && <span style={{ fontSize: 10, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--muted)", background: "var(--border)", padding: "2px 7px", borderRadius: 5 }}>{recon.alreadyCount} PREVIOUSLY IMPORTED</span>}</div>
             {recon.closing && <div style={{ fontSize: 11, color: "var(--muted)", fontFamily: "var(--font-b)", marginBottom: 10 }}>Statement closing balance {fmt(recon.closing.balance)} on {recon.closing.date} · NOMAD {wallets.find(w => w.id === recon.walletId)?.name} on that day {fmt(recon.closing.date < localDateKey() ? balanceOnDate(recon.walletId, recon.closing.date) : (wBal[recon.walletId] || 0))}</div>}
-            <div style={{ maxHeight: 320, overflowY: "auto", marginBottom: 10 }}>{recon.rows.map((r, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: i < recon.rows.length - 1 ? "1px solid var(--border)" : "none", opacity: r.selected ? 1 : 0.45 }}><input type="checkbox" checked={r.selected} onChange={e => patchReconRow(i, { selected: e.target.checked })} style={{ width: 16, height: 16, accentColor: "var(--acc)", flexShrink: 0, cursor: "pointer" }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><span style={{ fontSize: 13, fontWeight: 700, fontFamily: "var(--font-h)", color: r.type === "income" ? "var(--pos)" : "var(--neg)", flexShrink: 0 }}>{r.type === "income" ? "+" : "−"}{fmt(r.amount)}</span>{r.ai && <span title={r.ai.reason} style={{ fontSize: 8.5, fontFamily: "var(--font-h)", fontWeight: 700, padding: "1px 5px", borderRadius: 3, color: r.ai.verdict === "matched" ? "var(--gold)" : r.ai.verdict === "missing" ? "var(--pos)" : "var(--muted)", background: (r.ai.verdict === "matched" ? "var(--gold)" : r.ai.verdict === "missing" ? "var(--pos)" : "#88888844") + "18" }}>{(r.ai.agreement ? `AI ${r.ai.agreement}` : "AI") + (r.ai.verdict === "matched" ? ": LIKELY LOGGED" : r.ai.verdict === "missing" ? ": CONFIRMED MISSING" : ": UNSURE")}</span>}</div><div title={r.note || ""} style={{ fontSize: 11, color: "var(--ts)", fontFamily: "var(--font-b)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 1 }}>{r.cleanNote || r.note || "—"}<span style={{ color: "var(--muted)" }}> · {r.date}</span></div></div>{r.type !== "income" && <select value={r.categoryId || ""} onChange={e => patchReconRow(i, { categoryId: e.target.value || null })} style={{ maxWidth: 92, padding: "5px 4px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--card)", color: r.categoryId ? "var(--text)" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 10.5, flexShrink: 0 }}><option value="">{cats[0]?.name || "Category"}…</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</div>)}</div>
-            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}><button onClick={reconAi} disabled={reconAiBusy} style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "10px", border: "1.5px solid var(--acc2)", borderRadius: 8, background: reconAiBusy ? "var(--border)" : "#A78BFA12", color: "var(--acc2)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 700, cursor: reconAiBusy ? "default" : "pointer", opacity: reconAiBusy ? 0.7 : 1 }}><Robot size={13} weight="fill" />{reconAiBusy ? "Reviewing…" : "AI review"}</button><button onClick={() => sRecon(p => { if (!p) return p; const all = p.rows.some(x => !x.selected); return { ...p, rows: p.rows.map(x => ({ ...x, selected: all })) }; })} style={{ padding: "10px 12px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Tick all/none</button></div>
+            <div style={{ maxHeight: 320, overflowY: "auto", marginBottom: 10 }}>{recon.rows.map((r, i) => <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: i < recon.rows.length - 1 ? "1px solid var(--border)" : "none", opacity: r.selected ? 1 : 0.45 }}><input type="checkbox" checked={r.selected} onChange={e => patchReconRow(i, { selected: e.target.checked })} style={{ width: 16, height: 16, accentColor: "var(--acc)", flexShrink: 0, cursor: "pointer" }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}><span style={{ fontSize: 13, fontWeight: 700, fontFamily: "var(--font-h)", color: r.type === "income" ? "var(--pos)" : "var(--neg)", flexShrink: 0 }}>{r.type === "income" ? "+" : "−"}{fmt(r.amount)}</span></div><div title={r.note || ""} style={{ fontSize: 11, color: "var(--ts)", fontFamily: "var(--font-b)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 1 }}>{r.cleanNote || r.note || "—"}<span style={{ color: "var(--muted)" }}> · {r.date}</span></div></div>{r.type !== "income" && <select value={r.categoryId || ""} onChange={e => patchReconRow(i, { categoryId: e.target.value || null })} style={{ maxWidth: 92, padding: "5px 4px", borderRadius: 7, border: "1px solid var(--border)", background: "var(--card)", color: r.categoryId ? "var(--text)" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 10.5, flexShrink: 0 }}><option value="">{cats[0]?.name || "Category"}…</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</div>)}</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}><button onClick={() => sRecon(p => { if (!p) return p; const all = p.rows.some(x => !x.selected); return { ...p, rows: p.rows.map(x => ({ ...x, selected: all })) }; })} style={{ padding: "10px 12px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Tick all/none</button></div>
             <div style={{ display: "flex", gap: 8 }}><button onClick={confirmRecon} style={{ flex: 2, padding: "11px", border: "none", borderRadius: 8, background: "var(--acc)", color: "#fff", fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>Import {recon.rows.filter(x => x.selected).length} ticked</button><button onClick={() => sRecon(null)} style={{ flex: 1, padding: "11px", border: "1.5px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer" }}>Cancel</button></div>
-            <p style={{ fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 8, marginBottom: 0, lineHeight: 1.5 }}>AI review double-checks the missing list — every configured AI provider judges each row independently and the verdicts are majority-voted (the N/M tag = how many agreed). Likely fuzzy-matches get unticked, categories suggested. Notes are PII-redacted before leaving your device.</p>
           </div>}
         </div>
         <div style={{ ...cc, padding: "14px 20px", marginBottom: 14 }}><div onClick={() => sBackendOpen(v => !v)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }}><div style={{ fontFamily: "var(--font-h)", fontSize: 12, color: "var(--muted)", letterSpacing: "0.5px", fontWeight: 600 }}>Backend</div><span style={{ fontSize: 11, color: "var(--muted)" }}>{backendOpen ? "▲" : "▼"}</span></div>{backendOpen && <div style={{ marginTop: 14 }}><div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}><div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--bg)", borderRadius: 10, border: "1px solid var(--border)" }}><div style={{ width: 8, height: 8, borderRadius: "50%", background: _creds.sbUrl ? "var(--pos)" : "var(--warn)", flexShrink: 0 }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 11, fontWeight: 700, fontFamily: "var(--font-h)", color: "var(--text)" }}>Supabase</div><div style={{ fontSize: 11, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{_creds.sbUrl ? _creds.sbUrl.replace("https://", "").replace(".supabase.co", "") + ".supabase.co" : "Not configured"}</div></div></div><div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--bg)", borderRadius: 10, border: "1px solid var(--border)" }}><div style={{ width: 8, height: 8, borderRadius: "50%", background: _creds.cloudName ? "var(--pos)" : "var(--warn)", flexShrink: 0 }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 11, fontWeight: 700, fontFamily: "var(--font-h)", color: "var(--text)" }}>Cloudinary</div><div style={{ fontSize: 11, color: "var(--muted)", fontFamily: "var(--font-b)", marginTop: 1 }}>{_creds.cloudName ? (_creds.apiKey ? _creds.cloudName + " (signed)" : _creds.cloudName + " (unsigned preset)") : "Not configured"}</div></div></div></div><div style={{ display: "flex", gap: 8, marginBottom: 8 }}><button onClick={() => { const data = JSON.stringify(_creds, null, 2); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/json" })); a.download = "nomad_credentials.json"; a.click(); showT("Credentials exported", "success"); }} style={{ flex: 1, padding: "11px", border: "1.5px solid var(--pos)", borderRadius: 10, background: "#6BAA7512", color: "var(--pos)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Export</button><label style={{ flex: 1, padding: "11px", border: "1.5px solid var(--acc)", borderRadius: 10, background: "#7B8CDE12", color: "var(--acc)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer", fontWeight: 600, textAlign: "center" }}>Import<input type="file" accept=".json" style={{ display: "none" }} onChange={e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onerror = () => showT("Failed to read file", "error"); r.onload = ev => { try { const d = JSON.parse(ev.target.result); if (!d.sbUrl || !d.sbKey) { showT("Invalid credentials file", "error"); return; } localStorage.setItem("nomad-credentials", JSON.stringify(d)); showT("Credentials imported — reloading…", "success"); setTimeout(() => window.location.reload(), 1000); } catch { showT("Failed to read file", "error"); } }; r.readAsText(f); e.target.value = ""; }} /></label></div><button onClick={() => setShowSetup(true)} style={{ width: "100%", padding: "11px", border: "1.5px solid var(--border)", borderRadius: 10, background: "var(--card)", color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 12, cursor: "pointer", fontWeight: 600 }}>Edit Credentials</button></div>}</div>
@@ -5019,250 +4590,6 @@ const activeCount = [hMinAmt, hMaxAmt, hDateFrom, hDateTo, hType !== "all" ? "x"
 
     </div>}
 
-    {module === "finance" && (() => {
-      // ——— Ask NOMAD (v2) ———
-      // The model now receives the FULL redacted ledger (every expense/income
-      // row with wallet + category names, capped at 500/200 newest), month and
-      // all-time summaries, recurring bills with due dates and pending IOUs —
-      // so filter questions ("over ₹500 from cash last month") are answerable.
-      // UI: theme-var colors (dark-mode safe), real icons, coverage badge,
-      // voice input, copy-on-answer.
-      // Everything below is render-path work over the full ledger — bail
-      // before any of it while the sheet is closed (the common case), or every
-      // App re-render pays for redaction/sorts it immediately throws away.
-      if (!chatOpen) return null;
-      const today = localDateKey();
-      const cm = today.slice(0, 7);
-      const myEx = ex.filter(e => !isTrackedExp(e));
-      const wNameOf = id => wallets.find(w => w.id === id)?.name || id || "?";
-      const cNameOf = id => trendCatOf(id, cats).name;
-      const sNameOf = id => isrc.find(s => s.id === id)?.name || id || "?";
-      // Sort + cap BEFORE redacting: redactTransactions runs 8 regexes per
-      // note, so it must only see the rows that actually get sent.
-      const expRows = redactTransactions([...myEx].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 500)).map(e => ({ d: e.date, a: e.amount, c: cNameOf(e.categoryId), w: wNameOf(e.walletId), n: (e.note || "").slice(0, 48) }));
-      const incRows = redactTransactions([...inc].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 200)).map(i => ({ d: i.date, a: i.amount, s: sNameOf(i.sourceId), w: wNameOf(i.walletId), n: (i.note || "").slice(0, 48) }));
-      const monthExpense = roundMoney(myEx.filter(e => (e.date || "").startsWith(cm)).reduce((s, e) => s + e.amount, 0));
-      const monthIncome = roundMoney(inc.filter(i => (i.date || "").startsWith(cm)).reduce((s, i) => s + i.amount, 0));
-      const allTimeExpense = roundMoney(myEx.reduce((s, e) => s + e.amount, 0));
-      const allTimeIncome = roundMoney(inc.reduce((s, i) => s + i.amount, 0));
-      const catTotals = {};
-      myEx.forEach(e => { catTotals[e.categoryId] = (catTotals[e.categoryId] || 0) + e.amount; });
-      const topCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, amt]) => ({ name: cNameOf(id), amount: amt, pct: allTimeExpense > 0 ? Math.round(amt / allTimeExpense * 100) : 0 }));
-      const wBals = wallets.map(w => ({ name: w.name, balance: roundMoney(wBal[w.id] || 0) }));
-      const activeRec = rec.filter(r => r.active !== false);
-      // Bills only — a recurring salary handed to the chat as a "bill" was
-      // described back as money you owe. Income is sent separately.
-      const recurringBills = activeRec.filter(r => !isRecIncome(r)).slice(0, 20).map(r => ({ name: r.name || "bill", amount: r.amount, due: getRecurringDueDate(r, today), outstanding: isRecurringDueToday(r, today) }));
-      const recurringIncome = activeRec.filter(isRecIncome).slice(0, 10).map(r => ({ name: r.name || "income", amount: r.amount, expected: getRecurringDueDate(r, today) }));
-      const iou = { owedToMe: roundMoney(sp.filter(s => s.direction === "owed" && !s.settled).reduce((t, s) => t + s.amount, 0)), iOwe: roundMoney(sp.filter(s => s.direction === "owe" && !s.settled).reduce((t, s) => t + s.amount, 0)) };
-      const totalTx = myEx.length + inc.length;
-      // Single source for the coverage extremes — the header badge and the
-      // coverage object sent to the model must describe the same range.
-      // Derive the span from the WHOLE ledger, not from expRows — that list is
-      // capped at 500 for the fallback prompt, so past 500 expenses the badge
-      // used to claim a narrower history than the query engine actually reads.
-      const allDates = myEx.map(e => e.date).filter(Boolean);
-      const oldestD = allDates.length ? allDates.reduce((a, d) => (d < a ? d : a)) : null;
-      const newestD = allDates.length ? allDates.reduce((a, d) => (d > a ? d : a)) : null;
-      // The fallback path only ships the 500 newest rows, so its coverage block
-      // must describe THAT window — telling the model it covers the full span
-      // while withholding the older rows is how "I have no data for June" turns
-      // into a confident wrong answer.
-      const sentFrom = expRows[expRows.length - 1]?.d || null, sentTo = expRows[0]?.d || null;
-      const monLbl = k => { if (!k) return "?"; const d = new Date(`${k}T12:00:00`); return `${d.toLocaleDateString("en-US", { month: "short" })} ’${String(d.getFullYear()).slice(2)}`; };
-      const covLabel = totalTx === 0 ? "No data yet" : oldestD ? `${totalTx} txns · ${monLbl(oldestD)} – ${monLbl(newestD)}` : `${totalTx} txns`;
-      // Every row, uncapped — the deterministic query runs over the WHOLE
-      // ledger, not the 500 newest that fit in a prompt. This is the "full
-      // control" half: filtering and totals happen here, on real data.
-      const queryRows = buildQueryRows({
-        expenses: myEx, incomes: inc,
-        categoryName: id => cNameOf(id), walletName: id => wNameOf(id), sourceName: id => sNameOf(id),
-      });
-      // Ask the model for a QUERY SPEC, run it locally, and hand the computed
-      // result back for phrasing. Any failure along the way (no AI, bad spec,
-      // question isn't a lookup) falls through to the original row-dump path,
-      // so the chat degrades instead of breaking.
-      const resolveFacts = async (question) => {
-        try {
-          const r = await fetch("/api/ai-analyze", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mode: "chat-query", question, today,
-              categories: cats.map(c => ({ id: c.id, name: c.name })),
-              wallets: wallets.map(w => ({ id: w.id, name: w.name })),
-              sources: isrc.map(s => ({ id: s.id, name: s.name })),
-            }),
-          });
-          if (!r.ok) return null;
-          const spec = await r.json();
-          // "Needs no lookup" is NOT the same as "the query path failed", and
-          // collapsing them into one null is what sent the entire 500-row
-          // ledger along with "Hello". That prompt is ~6k tokens, which is a
-          // whole minute's allowance on a free provider tier — so a greeting
-          // could exhaust every provider at once and come back "All AI
-          // providers failed", on the one question that needed no data at all.
-          if (spec?.needsData === false) return { skipRows: true };
-          const clean = sanitizeQuerySpec(spec, {
-            categories: cats.map(c => c.name), wallets: wallets.map(w => w.name), sources: isrc.map(s => s.name),
-          });
-          // A spec with no filter at all would "match" the entire ledger and
-          // answer a question the user didn't ask — let the general path handle it.
-          if (isEmptySpec(clean)) return null;
-          const result = runQuery(queryRows, clean, today);
-          // The query ran on the real local notes (it has to — that's what
-          // makes the match exact); only what LEAVES the device is redacted,
-          // same rule as the raw row dump.
-          const safe = { ...result, rows: result.rows.map(row => ({ ...row, note: redact(row.note || "").slice(0, 64) })) };
-          return {
-            queryFacts: formatQueryFacts(safe),
-            queryRestate: String(spec.restate || "").slice(0, 200),
-          };
-        } catch { return null; }
-      };
-      const sendChat = async (q) => {
-        if (!q.trim() || chatLoading) return;
-        sChatMsgs(p => [...p, { role: "user", content: q.trim() }]);
-        sChatInput("");
-        sChatLoading(true);
-        try {
-          sChatStage("reading your question…");
-          const resolved = await resolveFacts(q.trim());
-          const grounded = resolved?.queryFacts ? resolved : null;
-          const skipRows = !!resolved?.skipRows;
-          sChatStage(grounded ? `searching ${queryRows.length} transaction${queryRows.length === 1 ? "" : "s"}…` : skipRows ? "thinking…" : "crunching your numbers…");
-          // Three payload sizes, smallest first. Grounded: the figures only —
-          // chatQuery already ran over the FULL local ledger. No-lookup: the
-          // summaries, so the model still knows whose finances it is talking
-          // about without a single row. Otherwise: the row dump, which is the
-          // fallback, not the default.
-          const summaryCtx = { today, month: cm, monthIncome, monthExpense, allTimeIncome, allTimeExpense, topCategories: topCats, walletBalances: wBals, recurringBills, recurringIncome, recurringCount: activeRec.length, iou, streak: finStreak };
-          const ctx = grounded
-            ? { today, month: cm, monthIncome, monthExpense, walletBalances: wBals, ...grounded }
-            : skipRows
-              ? summaryCtx
-              : { ...summaryCtx, expenses: expRows, incomes: incRows, coverage: { from: sentFrom, to: sentTo, total: myEx.length, sent: expRows.length } };
-          const r = await fetch("/api/ai-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q.trim(), context: ctx }) });
-          const d = await apiJson(r);
-          // `trimmed` means the full ledger was refused and the answer came
-          // from the newest rows only — say so rather than letting a partial
-          // answer pass as a complete one.
-          const answer = r.ok && d.trimmed ? `${d.answer}\n\n_(Answered from your most recent transactions — the full ledger was too large for the AI provider just now.)_` : d.answer;
-          sChatMsgs(p => [...p, { role: "assistant", content: r.ok ? answer : (d.error || "Something went wrong.") }]);
-        } catch {
-          sChatMsgs(p => [...p, { role: "assistant", content: "Network error — check your connection." }]);
-        } finally { sChatLoading(false); sChatStage(""); }
-      };
-      const micSupported = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-      const toggleMic = () => {
-        if (chatMic) { try { chatRecRef.current?.stop(); } catch { /* already stopped */ } sChatMic(false); return; }
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) return;
-        try {
-          const r = new SR();
-          r.lang = "en-IN"; r.interimResults = false; r.maxAlternatives = 1; r.continuous = false;
-          r.onresult = ev => { const t = ev.results?.[0]?.[0]?.transcript || ""; if (t) sChatInput(p => (p ? p + " " : "") + t); sChatMic(false); };
-          r.onerror = () => sChatMic(false);
-          r.onend = () => sChatMic(false);
-          chatRecRef.current = r;
-          r.start();
-          sChatMic(true);
-        } catch { sChatMic(false); }
-      };
-      const copyMsg = t => {
-        if (!navigator.clipboard?.writeText) { showT("Clipboard unavailable in this browser", "error"); return; }
-        navigator.clipboard.writeText(String(t || "")).then(() => showT("Copied to clipboard", "success")).catch(() => showT("Copy failed", "error"));
-      };
-      const QUICK_QS = [
-        { q: "Everything over ₹500 last month", icon: Receipt, color: "#D4704A" },
-        { q: "How much did I spend from cash this month?", icon: Wallet, color: "var(--pos)" },
-        { q: "Compare this month vs last month", icon: ArrowsLeftRight, color: "var(--acc)" },
-        { q: "Which bills are due soon?", icon: Timer, color: "#E0A44A" },
-      ];
-      const chatView = chatMsgs.length > 0 ? "chat" : "home";
-      const iconBtn = (disabled) => ({ width: 40, height: 40, borderRadius: 12, border: "1.5px solid var(--border)", background: "var(--bg)", display: "flex", alignItems: "center", justifyContent: "center", cursor: disabled ? "not-allowed" : "pointer", flexShrink: 0, padding: 0, transition: "transform 0.12s ease" });
-      return <>
-        <style>{`
-@keyframes chatBounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-6px); opacity: 1; } }
-@keyframes chatSlideUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes chatFadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes chatExpand { from { opacity: 0; transform: scale(0.94) translateY(24px); transform-origin: bottom center; } to { opacity: 1; transform: scale(1) translateY(0); transform-origin: bottom center; } }
-@keyframes chatMicPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(224,82,82,0.35); } 50% { box-shadow: 0 0 0 7px rgba(224,82,82,0); } }
-@keyframes chatAurora { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
-@keyframes chatGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(224,122,95,0.45); } 50% { box-shadow: 0 0 0 6px rgba(224,122,95,0); } }
-@keyframes chatPop { from { opacity: 0; transform: scale(0.9) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-@keyframes chatLiveDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
-@keyframes chatSweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(220%); } }
-.nmd-body .nmd-p { margin: 3px 0; }
-.nmd-body .nmd-p:first-child { margin-top: 0; }
-.nmd-body .nmd-h { font-weight: 800; margin: 9px 0 4px; color: var(--text); font-family: var(--font-h); font-size: 12px; letter-spacing: 0.3px; }
-.nmd-body .nmd-sp { height: 5px; }
-.nmd-body .nmd-li { display: flex; gap: 7px; margin: 4px 0; align-items: flex-start; }
-.nmd-body .nmd-li .nmd-dot { color: #D4704A; font-weight: 800; line-height: 1.5; }
-.nmd-body .nmd-txs { display: flex; flex-direction: column; margin: 9px 0; border-radius: 13px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
-.nmd-body .nmd-tx { display: flex; align-items: center; gap: 9px; padding: 9px 11px; background: var(--bg); }
-.nmd-body .nmd-tx + .nmd-tx { border-top: 1px solid var(--border); }
-.nmd-body .nmd-tx-d { font-size: 10.5px; color: var(--muted); min-width: 42px; font-family: var(--font-h); font-weight: 700; letter-spacing: 0.2px; }
-.nmd-body .nmd-tx-n { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--text); }
-.nmd-body .nmd-tx-a { font-weight: 800; color: #D4704A; font-family: var(--font-h); white-space: nowrap; font-size: 13px; }
-.nmd-body .nmd-tx-a.nmd-in { color: var(--pos); }
-.nmd-body code { background: rgba(125,140,222,0.14); border-radius: 5px; padding: 1px 5px; font-size: 12px; font-family: ui-monospace, monospace; }
-`}</style>
-        {chatOpen && <div style={{ position: "fixed", inset: 0, background: "rgba(20,14,10,0.55)", backdropFilter: "blur(3px)", WebkitBackdropFilter: "blur(3px)", zIndex: 54, display: "flex", flexDirection: "column", justifyContent: "flex-end", animation: "chatFadeIn 0.2s ease" }} onClick={(e) => { if (e.target === e.currentTarget) sChatOpen(false); }}>
-          <div style={{ background: "var(--bg)", borderRadius: "26px 26px 0 0", height: "86%", display: "flex", flexDirection: "column", overflow: "hidden", animation: "chatExpand 0.3s cubic-bezier(0.34,1.56,0.64,1) forwards", boxShadow: "0 -8px 40px rgba(0,0,0,0.28)" }}>
-            {/* Aurora gradient header — the signature look of Ask NOMAD */}
-            <div style={{ position: "relative", padding: "12px 16px 14px", background: "linear-gradient(120deg, var(--neg), #D4704A, #E0A44A, #D4704A)", backgroundSize: "300% 300%", animation: "chatAurora 9s ease infinite", overflow: "hidden" }}>
-              <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "100%", background: "linear-gradient(100deg, transparent, rgba(255,255,255,0.22), transparent)", transform: "translateX(-120%)", animation: "chatSweep 5s ease-in-out 0.6s infinite", pointerEvents: "none" }} />
-              <div style={{ width: 38, height: 4, borderRadius: 4, background: "rgba(255,255,255,0.55)", margin: "0 auto 12px" }} />
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, position: "relative" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-                  <div style={{ width: 42, height: 42, borderRadius: "50%", background: "rgba(255,255,255,0.92)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, animation: "chatGlow 2.6s ease infinite", boxShadow: "0 3px 10px rgba(0,0,0,0.14)" }}><Lion mood="happy" size={32} /></div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ fontSize: 16.5, fontWeight: 800, color: "#fff", letterSpacing: 0.3, fontFamily: "var(--font-h)" }}>Ask NOMAD</span><Sparkle size={15} weight="fill" color="#FFF3D6" /></div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 1 }}><span style={{ width: 6, height: 6, borderRadius: "50%", background: "#BFF3C6", animation: "chatLiveDot 1.8s ease infinite", flexShrink: 0 }} /><span style={{ fontSize: 10.5, color: "rgba(255,255,255,0.9)", fontFamily: "var(--font-h)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{covLabel}</span></div>
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 7, alignItems: "center", flexShrink: 0 }}>
-                  {chatMsgs.length > 0 && <button onClick={() => { sChatMsgs([]); sChatInput(""); }} style={{ fontSize: 12, color: "#fff", background: "rgba(255,255,255,0.18)", border: "none", cursor: "pointer", padding: "6px 11px", borderRadius: 10, fontFamily: "var(--font-h)", fontWeight: 700 }}>Clear</button>}
-                  <button onClick={() => sChatOpen(false)} aria-label="Close" style={{ width: 30, height: 30, borderRadius: "50%", background: "rgba(255,255,255,0.2)", border: "none", cursor: "pointer", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}><IconX size={16} /></button>
-                </div>
-              </div>
-            </div>
-            <div ref={chatScrollRef} className="nmd-body" style={{ flex: 1, overflowY: "auto", padding: "18px 16px 10px", display: "flex", flexDirection: "column", scrollBehavior: "smooth" }}>
-              {chatView === "home" ? <>
-                <div style={{ display: "flex", gap: 10, marginBottom: 22, animation: "chatSlideUp 0.35s ease forwards" }}>
-                  <div style={{ flexShrink: 0, marginTop: 2 }}><Lion mood="happy" size={28} /></div>
-                  <div style={{ background: "var(--card)", borderRadius: "4px 18px 18px 18px", padding: "13px 15px", fontSize: 13.5, color: "var(--text)", lineHeight: 1.6, border: "1px solid var(--border)", maxWidth: "82%", fontFamily: "var(--font-b)", boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>Hi! I know every transaction you've logged. Ask me to <strong>filter, total or compare</strong> them — by wallet, category, amount or date. 🦁</div>
-                </div>
-                <div style={{ fontSize: 10.5, letterSpacing: 1.8, color: "var(--muted)", marginBottom: 11, paddingLeft: 3, fontFamily: "var(--font-h)", fontWeight: 700 }}>TRY ASKING</div>
-                {QUICK_QS.map((item, i) => { const Ic = item.icon; return <button key={item.q} onClick={() => sendChat(item.q)} style={{ display: "flex", alignItems: "center", gap: 12, background: "var(--card)", border: "1px solid var(--border)", borderRadius: 16, padding: "12px 13px", textAlign: "left", fontSize: 13.5, color: "var(--text)", cursor: "pointer", marginBottom: 9, fontFamily: "var(--font-b)", lineHeight: 1.35, animation: `chatPop 0.4s cubic-bezier(0.34,1.56,0.64,1) ${0.08 + i * 0.07}s both`, boxShadow: "0 1px 8px rgba(0,0,0,0.04)" }}><span style={{ width: 34, height: 34, borderRadius: 11, background: tint(item.color, "1c"), display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Ic size={18} weight="bold" color={item.color} /></span><span style={{ flex: 1, fontWeight: 600 }}>{item.q}</span><ArrowRight size={15} weight="bold" color="var(--muted)" style={{ flexShrink: 0, opacity: 0.5 }} /></button>; })}
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 12, padding: "13px 14px", background: "linear-gradient(135deg, rgba(123,140,222,0.09), rgba(224,122,95,0.07))", border: "1px dashed var(--border)", borderRadius: 16, animation: "chatPop 0.4s ease 0.4s both" }}><span style={{ width: 34, height: 34, borderRadius: 11, background: "#7B8CDE1c", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><FilePdf size={18} weight="bold" color="var(--acc)" /></span><div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.55, fontFamily: "var(--font-b)" }}><strong style={{ color: "var(--text)" }}>Attach a statement</strong> — tap the clip and drop a bank/UPI export (CSV, PDF or screenshot). I'll find the transactions you forgot to log.</div></div>
-              </> : <>
-                {chatMsgs.map((m, i) => <Fragment key={i}>
-                  <div style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start", marginBottom: m.role === "assistant" ? 4 : 12, animation: "chatSlideUp 0.32s ease forwards", opacity: 0 }}>
-                    {m.role === "assistant" && <div style={{ flexShrink: 0, marginRight: 8, marginTop: 2 }}><Lion mood="happy" size={28} /></div>}
-                    {m.role === "user"
-                      ? <div style={{ maxWidth: "78%", padding: "11px 14px", borderRadius: "18px 18px 5px 18px", background: "linear-gradient(135deg, var(--neg), #D4704A)", color: "#fff", fontSize: 13.5, lineHeight: 1.5, boxShadow: "0 3px 12px rgba(212,112,74,0.32)", fontFamily: "var(--font-b)", wordBreak: "break-word" }} dangerouslySetInnerHTML={{ __html: String(m.content || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>") }} />
-                      : <div style={{ maxWidth: "82%", padding: "11px 14px", borderRadius: "5px 18px 18px 18px", background: "var(--card)", color: "var(--text)", border: "1px solid var(--border)", fontSize: 13.5, lineHeight: 1.55, fontFamily: "var(--font-b)", boxShadow: "0 2px 12px rgba(0,0,0,0.05)", wordBreak: "break-word" }} dangerouslySetInnerHTML={{ __html: renderChatHtml(m.content) }} />}
-                  </div>
-                  {m.role === "assistant" && <div style={{ display: "flex", justifyContent: "flex-start", margin: "0 0 12px 36px", gap: 4 }}><button onClick={() => copyMsg(m.content)} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10.5, color: "var(--muted)", background: "var(--card)", border: "1px solid var(--border)", cursor: "pointer", padding: "4px 9px", borderRadius: 8, fontFamily: "var(--font-h)", fontWeight: 600 }}><CopySimple size={12} />Copy</button></div>}
-                  {m.action === "recon" && <div style={{ display: "flex", justifyContent: "flex-start", margin: "-4px 0 14px 36px" }}><button onClick={() => { sChatOpen(false); sTab("settings"); showT("Review & import is under RECONCILE BANK STATEMENT", "info"); }} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 15px", borderRadius: 12, border: "none", background: "linear-gradient(135deg, var(--acc), #6A7BD0)", color: "#fff", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: "var(--font-h)", boxShadow: "0 3px 12px rgba(123,140,222,0.35)" }}><Receipt size={15} weight="bold" />Review &amp; import<ArrowRight size={14} weight="bold" /></button></div>}
-                </Fragment>)}
-                {chatLoading && <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: 12, animation: "chatSlideUp 0.3s ease forwards" }}><div style={{ flexShrink: 0, marginRight: 8, marginTop: 2 }}><Lion mood="happy" size={28} /></div><div style={{ display: "flex", alignItems: "center", gap: 9, background: "var(--card)", borderRadius: "5px 18px 18px 18px", padding: "11px 15px", border: "1px solid var(--border)", boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}><div style={{ display: "flex", gap: 5, alignItems: "center" }}>{[0, 1, 2].map(j => <div key={j} style={{ width: 7, height: 7, borderRadius: "50%", background: "#D4704A", animation: `chatBounce 1.2s ease-in-out ${j * 0.18}s infinite` }} />)}</div><span style={{ fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 600 }}>{chatStage || "crunching your numbers…"}</span></div></div>}
-              </>}
-            </div>
-            <div style={{ padding: "10px 12px calc(env(safe-area-inset-bottom, 0px) + 10px)", borderTop: "1px solid var(--border)", display: "flex", gap: 8, background: "var(--card)", alignItems: "center" }}>
-              <label title="Attach a bank/UPI statement (CSV, PDF, HTML or screenshot)" style={{ ...iconBtn(chatLoading), opacity: chatLoading ? 0.5 : 1 }}>
-                <Paperclip size={18} weight="bold" color="var(--muted)" />
-                <input type="file" accept=".csv,.pdf,.html,.htm,application/pdf,text/html,image/*" disabled={chatLoading} onChange={e => { if (e.target.files[0]) handleChatFile(e.target.files[0]); e.target.value = ""; }} style={{ display: "none" }} />
-              </label>
-              <input value={chatInput} onChange={e => sChatInput(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(chatInput); } }} placeholder={chatMic ? "Listening…" : "Ask about your finances…"} style={{ flex: 1, minWidth: 0, padding: "11px 14px", borderRadius: 22, border: `1.5px solid ${chatMic ? "#E05252" : "var(--border)"}`, background: "var(--bg)", color: "var(--text)", fontSize: 13.5, fontFamily: "var(--font-b)", outline: "none" }} />
-              {micSupported && <button onClick={toggleMic} title={chatMic ? "Stop listening" : "Speak your question"} style={{ ...iconBtn(false), borderRadius: "50%", border: `1.5px solid ${chatMic ? "#E05252" : "var(--border)"}`, background: chatMic ? "rgba(224,82,82,0.12)" : "var(--bg)", animation: chatMic ? "chatMicPulse 1.4s ease infinite" : "none" }}><Microphone size={18} weight={chatMic ? "fill" : "regular"} color={chatMic ? "#E05252" : "var(--muted)"} /></button>}
-              <button onClick={() => sendChat(chatInput)} disabled={chatLoading || !chatInput.trim()} aria-label="Send" style={{ width: 40, height: 40, borderRadius: "50%", border: "none", background: chatLoading || !chatInput.trim() ? "var(--border)" : "linear-gradient(135deg, var(--neg), #D4704A)", color: "#fff", cursor: chatLoading || !chatInput.trim() ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, padding: 0, boxShadow: chatLoading || !chatInput.trim() ? "none" : "0 3px 12px rgba(212,112,74,0.4)", transition: "transform 0.12s ease" }}><PaperPlaneTilt size={17} weight="fill" /></button>
-            </div>
-          </div>
-        </div>}
-      </>;
-    })()}
     {module === "finance" && dlBanner && deadLetterCount > 0 && <div style={{ position: "fixed", bottom: 84, left: 0, right: 0, maxWidth: 430, margin: "0 auto", background: "var(--danger)", color: "#fff", padding: "10px 14px", display: "flex", alignItems: "center", gap: 8, zIndex: 49, fontSize: 12, fontFamily: "var(--font-h)", fontWeight: 600, boxShadow: "0 -2px 10px rgba(212,114,106,0.4)" }}><span style={{ flex: 1 }}>⚠ {deadLetterCount} change{deadLetterCount === 1 ? "" : "s"} failed to sync</span><button onClick={() => { sTab("settings"); sDlBanner(false); }} style={{ background: "rgba(255,255,255,0.25)", border: "none", borderRadius: 8, color: "#fff", fontFamily: "var(--font-h)", fontSize: 11, fontWeight: 700, padding: "4px 10px", cursor: "pointer" }}>Fix ›</button><button onClick={() => sDlBanner(false)} style={{ background: "none", border: "none", color: "#fff", fontSize: 18, cursor: "pointer", padding: "0 2px", lineHeight: 1, opacity: 0.8 }}>✕</button></div>}
 {module === "finance" && <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, maxWidth: 430, margin: "0 auto", zIndex: 50 }}><div style={{ position: "relative", height: 76 }}><svg width="100%" height="76" viewBox="0 0 430 76" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, display: "block", filter: "drop-shadow(0 -2px 12px rgba(0,0,0,0.07))" }}><path d="M0,18 L430,18 L430,76 L0,76 Z" fill="var(--nav-bg)" stroke="var(--border)" strokeWidth="1" /></svg><div style={{ position: "absolute", inset: "18px 0 0 0", display: "flex" }}>{[{ id: "dashboard", label: "Home" }, { id: "events", label: "Events" }, { id: "__fab", label: "" }, { id: "history", label: "History" }, { id: "settings", label: "Settings" }].map(n => n.id === "__fab" ? <div key="__fab" style={{ flex: 1 }} /> : <button key={n.id} onClick={() => { hapticSelection(); sTab(n.id); }} style={{ flex: 1, padding: "8px 0 0", border: "none", background: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, cursor: "pointer", opacity: tab === n.id ? 1 : 0.45 }}><div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>{tab === n.id && <span key={"rip" + n.id} style={{ position: "absolute", top: "50%", left: "50%", width: 30, height: 30, borderRadius: "50%", background: "var(--neg)", pointerEvents: "none", animation: "ripple 0.6s ease-out forwards" }} />}<NI type={n.id} active={tab === n.id} />{n.id === "settings" && deadLetterCount > 0 && <div style={{ position: "absolute", top: -2, right: -2, width: 8, height: 8, borderRadius: "50%", background: "var(--danger)", border: "2px solid var(--nav-bg)" }} />}{n.id === "dashboard" && notifUnread > 0 && tab !== "dashboard" && <div style={{ position: "absolute", top: -2, right: -2, width: 8, height: 8, borderRadius: "50%", background: "var(--neg)", border: "2px solid var(--nav-bg)" }} />}</div><span style={{ fontFamily: "var(--font-h)", fontSize: 9, color: tab === n.id ? "var(--neg)" : "var(--muted)", fontWeight: tab === n.id ? 600 : 400 }}>{n.label}</span></button>)}</div><button onClick={() => { hapticLight(); sTab("add"); }} aria-label="Add" style={{ position: "absolute", top: 16, left: "50%", width: 52, height: 52, borderRadius: "50%", border: "3px solid var(--nav-bg)", background: tab === "add" ? "#D4704A" : "var(--neg)", color: "#fff", cursor: "pointer", boxShadow: "0 6px 16px rgba(224,122,95,0.42), 0 2px 6px rgba(224,122,95,0.28)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", transform: `translateX(-50%) scale(${tab === "add" ? 0.94 : 1})`, transition: "transform 0.18s cubic-bezier(0.34,1.56,0.64,1), background 0.18s ease" }}>{tab === "add" && <span key="fabrip" style={{ position: "absolute", top: "50%", left: "50%", width: 58, height: 58, borderRadius: "50%", background: "rgba(255,255,255,0.45)", pointerEvents: "none", animation: "navsplash 0.6s ease-out forwards" }} />}<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" style={{ position: "relative", zIndex: 1 }}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg></button></div><div aria-hidden="true" style={{ height: "env(safe-area-inset-bottom, 0px)", background: "var(--nav-bg)" }} /></div>}
 

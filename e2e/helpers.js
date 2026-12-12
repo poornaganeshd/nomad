@@ -89,3 +89,10 @@ export function makeExpense(overrides = {}) {
     ...overrides,
   };
 }
+
+// History asks before deleting a row. Tap the row's ✕, then confirm in the sheet.
+export async function deleteFromHistory(page, { first = false } = {}) {
+  const x = page.getByRole("button", { name: "✕", exact: true });
+  await (first ? x.first() : x).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+}

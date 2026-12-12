@@ -1,17 +1,5 @@
 {
   "functions": {
-    "api/food-vision.ts": {
-      "maxDuration": 60
-    },
-    "api/ai-chat.ts": {
-      "maxDuration": 60
-    },
-    "api/ai-analyze.ts": {
-      "maxDuration": 60
-    },
-    "api/ai-categorize.ts": {
-      "maxDuration": 60
-    },
     "api/send-reports.ts": {
       "maxDuration": 60
     }
