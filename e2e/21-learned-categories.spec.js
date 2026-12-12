@@ -21,12 +21,19 @@ const exp = (id, note, categoryId, n) => ({
 // not enough to start filling the form in for you.
 const history = (note, categoryId) => [0, 1, 2, 3].map((i) => exp(`h${i}`, note, categoryId, i + 1));
 
-const openAdd = async (page) => {
+const openAdd = async (page, amount = "300") => {
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.locator("input[placeholder='0']").first().fill("300");
+  await page.getByLabel("Amount", { exact: true }).fill(amount);
 };
 const noteField = (page) => page.getByPlaceholder("Add a note…");
+const save = (page) => page.getByRole("button", { name: /^Add Expense/ }).click();
 const savedCat = async (page, id) => (await readBackup(page)).expenses?.find((e) => e.id !== undefined && e.note && !e.id.startsWith("h") && (!id || e.note === id))?.categoryId;
+// Categories are picked in a bottom sheet; scope to it so a tile never collides
+// with a candidate chip on the form underneath.
+const pickInSheet = async (page, name) => {
+  await page.getByRole("dialog").getByRole("button", { name }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+};
 
 test("a merchant learned from existing history fills the category in, and says why", async ({ page }) => {
   // Nothing was ever taught by hand — this all comes from the expense history
@@ -35,41 +42,50 @@ test("a merchant learned from existing history fills the category in, and says w
   await openAdd(page);
   await noteField(page).fill("zomato again");
 
-  await expect(page.getByText(/Set to/)).toBeVisible();
-  await expect(page.getByText(/you file .zomato. here/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Category: Food & Drinks/ })).toBeVisible();
+  await expect(page.getByText("auto from “zomato”")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await save(page);
   await expect.poll(() => savedCat(page, "zomato again")).toBe("food");
+});
+
+test("a word it has never seen from you still files by the built-in dictionary", async ({ page }) => {
+  // Cold start: no history at all. "petrol" is in the lexicon under Fuel, which
+  // this user has no category for, so it lands on the parent, Transport.
+  await gotoLocal(page, { ...funded() });
+  await openAdd(page);
+  await noteField(page).fill("petrol bunk");
+  await expect(page.getByRole("button", { name: /^Category: Transport/ })).toBeVisible();
+  await expect(page.getByText(/auto from “petrol/)).toBeVisible();
+  await save(page);
+  await expect.poll(() => savedCat(page, "petrol bunk")).toBe("transport");
 });
 
 test("it learns a brand new merchant from one save and applies it next time", async ({ page }) => {
   await gotoLocal(page, { ...funded(), expenses: history("Kalyan silks", "personal") });
   await openAdd(page);
   await noteField(page).fill("kalyan silks");
-  await expect(page.getByText(/Set to/)).toBeVisible();
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await expect(page.getByText(/auto from/)).toBeVisible();
+  await save(page);
   await expect.poll(() => savedCat(page, "kalyan silks")).toBe("personal");
 
-  // Same merchant again in a fresh entry — still filled, now including the save
-  // we just made as evidence.
-  await page.locator("input[placeholder='0']").first().fill("120");
+  await page.getByLabel("Amount", { exact: true }).fill("120");
   await noteField(page).fill("kalyan silks");
-  await expect(page.getByText(/Set to/)).toBeVisible();
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await expect(page.getByText(/auto from/)).toBeVisible();
+  await save(page);
   await expect.poll(async () => (await readBackup(page)).expenses.filter((e) => e.categoryId === "personal").length).toBeGreaterThanOrEqual(6);
 });
 
-test("choosing a category yourself is never overwritten by typing", async ({ page }) => {
-  // The old rule matcher called sCat() unconditionally on every keystroke, so a
-  // note could stomp the category you had just picked by hand.
+test("choosing a category yourself locks it — typing a note never overwrites it", async ({ page }) => {
   await gotoLocal(page, { ...funded(), expenses: history("Zomato dinner", "food") });
   await openAdd(page);
-  await page.getByRole("button", { name: /Health/ }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await pickInSheet(page, /Health/);
   await noteField(page).fill("zomato again");
 
-  // No explainer — we did not touch it.
-  await expect(page.getByText(/Set to/)).toHaveCount(0);
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await expect(page.getByText("you picked")).toBeVisible();
+  await expect(page.getByText(/auto from/)).toHaveCount(0);
+  await save(page);
   await expect.poll(() => savedCat(page, "zomato again")).toBe("health");
 });
 
@@ -80,40 +96,54 @@ test("correcting it once is enough — the next entry follows the correction", a
   await gotoLocal(page, { ...funded(), expenses: history("Swiggy order", "entertainment") });
   await openAdd(page);
   await noteField(page).fill("swiggy order");
-  await expect(page.getByText(/Set to/)).toBeVisible();
-
-  await page.getByRole("button", { name: /Food & Drinks/ }).click();
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await page.getByRole("button", { name: /^Category: Entertainment/ }).click();
+  await pickInSheet(page, /Food & Drinks/);
+  await save(page);
   await expect.poll(() => savedCat(page, "swiggy order")).toBe("food");
 
-  await page.locator("input[placeholder='0']").first().fill("250");
+  await page.getByLabel("Amount", { exact: true }).fill("250");
   await noteField(page).fill("swiggy order");
-  await expect(page.getByText(/Set to/)).toBeVisible();
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await expect(page.getByRole("button", { name: /^Category: Food & Drinks/ })).toBeVisible();
+  await save(page);
   await expect.poll(async () => (await readBackup(page)).expenses.filter((e) => e.categoryId === "food").length).toBe(2);
 });
 
-test("auto-fill re-arms after a save — one manual pick does not switch it off", async ({ page }) => {
-  // catId survives a save, so without re-arming, overriding once would disable
-  // auto-categorization for the rest of the session.
+test("the lock is per entry — after a save the next note is categorised again", async ({ page }) => {
   await gotoLocal(page, { ...funded(), expenses: history("Zomato dinner", "food") });
   await openAdd(page);
-  await page.getByRole("button", { name: /Health/ }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  await pickInSheet(page, /Health/);
   await noteField(page).fill("chemist");
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await save(page);
   await expect.poll(() => savedCat(page, "chemist")).toBe("health");
 
-  await page.locator("input[placeholder='0']").first().fill("400");
+  await page.getByLabel("Amount", { exact: true }).fill("400");
   await noteField(page).fill("zomato again");
-  await expect(page.getByText(/Set to/)).toBeVisible();
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await expect(page.getByText("auto from “zomato”")).toBeVisible();
+  await save(page);
   await expect.poll(() => savedCat(page, "zomato again")).toBe("food");
 });
 
-test("an unknown merchant is left alone — no guess, no explainer", async ({ page }) => {
+test("an unknown note asks instead of guessing, and an unanswered ask saves as Other", async ({ page }) => {
   await gotoLocal(page, { ...funded(), expenses: history("Zomato dinner", "food") });
   await openAdd(page);
   await noteField(page).fill("qwertyuiop");
-  // The local model has nothing; without AI configured nothing should be claimed.
-  await expect(page.getByText(/you file /)).toHaveCount(0);
+  await expect(page.getByText("Which category?")).toBeVisible();
+  await expect(page.getByText(/auto from/)).toHaveCount(0);
+  await save(page);
+  await expect.poll(() => savedCat(page, "qwertyuiop")).toBe("other");
+});
+
+test("answering the ask with a chip files it and teaches the word", async ({ page }) => {
+  await gotoLocal(page, { ...funded() });
+  await openAdd(page);
+  await noteField(page).fill("kuppusamy stores");
+  await expect(page.getByText("Which category?")).toBeVisible();
+  // The first candidate chip names a category; tap the one sheet tile instead
+  // so the test does not depend on candidate order.
+  await page.getByRole("button", { name: /^(More|Choose)$/ }).click();
+  await pickInSheet(page, /Personal/);
+  await expect(page.getByText("you picked")).toBeVisible();
+  await save(page);
+  await expect.poll(() => savedCat(page, "kuppusamy stores")).toBe("personal");
 });

@@ -152,7 +152,6 @@ const ItemIcon = ({ name, size = 22, color = 'rgba(0,0,0,0.45)', opacity = 0.35 
         : <span style={{ fontSize: size - 2, lineHeight: 1 }}>{name}</span>;
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=DM+Mono:wght@400;500&display=swap');
 
 #nomad-routine {
   --bg: #f0ece4;
@@ -481,7 +480,6 @@ const CSS = `
   position: relative;
   border: 1.5px solid transparent;
 }
-#nomad-routine .hcard:active { transform: scale(0.97); }
 #nomad-routine .hcard.hc-idle {
   background: var(--sf);
   border-color: var(--bd);
@@ -629,7 +627,6 @@ const CSS = `
   line-height: 1;
   transition: transform 0.12s;
 }
-#nomad-routine .stepper button:active { transform: scale(0.92); }
 #nomad-routine .stepper button:disabled { opacity: 0.35; pointer-events: none; }
 #nomad-routine .stepper .val {
   font-family: var(--mono);
@@ -712,7 +709,6 @@ const CSS = `
 #nomad-routine .check.on {
   background: var(--green);
   border-color: var(--green);
-  animation: checkPop 0.25s ease;
 }
 #nomad-routine .check.on.teal { background: var(--teal); border-color: var(--teal); }
 #nomad-routine .check svg { stroke: #fff; stroke-width: 3; fill: none; }
@@ -738,7 +734,6 @@ const CSS = `
   font-weight: 600;
   transition: all 0.15s;
 }
-#nomad-routine .pill:active { transform: scale(0.96); }
 #nomad-routine .pill.on { background: var(--amber-sf); border-color: var(--amber); color: var(--amber-deep); font-weight: 700; }
 #nomad-routine .pill.on.teal { background: var(--teal-sf); border-color: var(--teal); color: var(--teal-deep); }
 #nomad-routine .pill.on.green { background: var(--green-sf); border-color: var(--green); color: var(--green-deep); }
@@ -904,7 +899,6 @@ textarea.inp { resize: none; min-height: 60px; line-height: 1.4; }
 }
 #nomad-routine .tap-card.on { background: var(--green-sf); border-color: var(--green); color: var(--green-deep); }
 #nomad-routine .tap-card.teal.on { background: var(--teal-sf); border-color: var(--teal); color: var(--teal-deep); }
-#nomad-routine .tap-card:active { transform: scale(0.98); }
 
 /* ---- Label ---- */
 #nomad-routine .label {
@@ -995,7 +989,6 @@ textarea.inp { resize: none; min-height: 60px; line-height: 1.4; }
 #nomad-routine .nav button.active.skin { color: var(--teal); }
 #nomad-routine .nav button.active.log { color: var(--green); }
 #nomad-routine .nav button.active.settings { color: var(--tx); }
-#nomad-routine .nav button:active { transform: scale(0.94); }
 
 /* ---- Stats (Log screen) ---- */
 #nomad-routine .stats {

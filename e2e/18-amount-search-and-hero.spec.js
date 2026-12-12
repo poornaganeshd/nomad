@@ -198,9 +198,12 @@ test("var-coloured wallets and categories still get a real tint", async ({ page 
 
   // 2. Add form: the selected category / wallet chip for a var-coloured entity.
   await page.getByRole("button", { name: "Add", exact: true }).click();
+  // Categories are picked in a bottom sheet; the chosen one shows as a tinted
+  // pill under the note.
   for (const label of ["Coffee / Snacks", "Rent & Bills"]) {
-    const chip = page.getByRole("button", { name: label, exact: true });
-    await chip.click();
+    await page.getByRole("button", { name: /^(Choose|Category: )/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
+    const chip = page.getByRole("button", { name: `Category: ${label}. Change`, exact: true });
     const paint = await chip.evaluate((el) => {
       const cs = getComputedStyle(el);
       return { bg: cs.backgroundColor, border: cs.borderTopColor };

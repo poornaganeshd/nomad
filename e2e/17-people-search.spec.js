@@ -25,10 +25,12 @@ const peopleSplits = (extra = []) => [
   ...extra,
 ];
 
-async function openSplitPicker(page) {
+// "With" is a row on the Log form that opens a bottom sheet holding the picker.
+async function openSplitPicker(page, amount) {
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("button", { name: /Split with friends/ }).click();
-  return page.getByPlaceholder(/Search or add a friend/);
+  if (amount) await page.getByLabel("Amount", { exact: true }).fill(amount);
+  await page.getByRole("button", { name: /^With/ }).click();
+  return page.getByRole("dialog").getByPlaceholder(/Search or add a friend/);
 }
 
 // Suggestion chips carry the bare name as their whole label; the create chip is
@@ -118,18 +120,19 @@ test("split picker: a soft-deleted IOU stops suggesting its person", async ({ pa
 
 test("split picker: chosen people drive the share preview and the saved IOUs", async ({ page }) => {
   await gotoLocal(page, { splits: peopleSplits(), ...funded() });
-  const search = await openSplitPicker(page);
+  const search = await openSplitPicker(page, "300");
 
   await search.fill("arun");
   await search.press("Enter");
   await search.fill("rakesh");
   await search.press("Enter");
-  await page.locator("input[placeholder='0']").first().fill("300");
 
   await expect(page.getByText("₹300 ÷ 3 (you + 2) → each ₹100 · 2 IOUs on save")).toBeVisible();
-  await expect(page.getByText("Splitting with · 3")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
+  // The form's With row now sums the split up in one line.
+  await expect(page.getByText("Split with Arun & Rakesh · ₹100 each")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add Expense" }).click();
+  await page.getByRole("button", { name: /^Add Expense/ }).click();
   await expect.poll(async () => {
     const { splits = [] } = await readBackup(page);
     return splits.filter((s) => !s.settled && s.amount === 100).length;

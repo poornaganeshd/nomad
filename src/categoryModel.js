@@ -68,6 +68,13 @@ const STOPWORDS = new Set([
   "amount", "today", "yesterday", "new", "old", "some", "this", "that", "was",
 ]);
 
+// "Other" is what an expense is filed under when nobody picked a category (the
+// Add form saves an unanswered "Which category?" there). It is the ABSENCE of a
+// label, so it is never learned as one: a model that learned "zomato → Other"
+// from a skipped question would start auto-filling Other and stop asking. A
+// correction TO Other still demotes the wrong guess; it just boosts nothing.
+export const UNLABELED_CATEGORY_IDS = new Set(["other"]);
+
 export const emptyModel = () => ({ v: CAT_MODEL_VERSION, tokens: {}, wallets: {}, buckets: {}, updatedAt: null });
 
 /**
@@ -196,6 +203,19 @@ const bump = (table, key, categoryId, weight) => {
  */
 export const learn = (model, { note, categoryId, walletId, amount, weight = 1, wrongCategoryId = null } = {}, { todayKey = localDateKey() } = {}) => {
   if (!categoryId) return model || emptyModel();
+  if (UNLABELED_CATEGORY_IDS.has(categoryId)) {
+    if (!wrongCategoryId || UNLABELED_CATEGORY_IDS.has(wrongCategoryId)) return model || emptyModel();
+    const base0 = decayModel(model, todayKey);
+    const tokens0 = { ...base0.tokens };
+    for (const t of tokenize(note)) {
+      if (!tokens0[t] || !tokens0[t][wrongCategoryId]) continue;
+      const row = { ...tokens0[t] };
+      const cut = roundMoney(row[wrongCategoryId] * CORRECTION_PENALTY);
+      if (cut > 0.01) row[wrongCategoryId] = cut; else delete row[wrongCategoryId];
+      if (Object.keys(row).length) tokens0[t] = row; else delete tokens0[t];
+    }
+    return { ...base0, tokens: tokens0 };
+  }
   const base = decayModel(model, todayKey);
   const correcting = !!wrongCategoryId && wrongCategoryId !== categoryId;
   const w = weight * (correcting ? CORRECTION_BOOST : 1);
@@ -240,7 +260,7 @@ const massFactor = (top) => 1 - 1 / (1 + Math.max(0, top));
 const argmax = (scores, allowed) => {
   let best = null, bestW = 0, total = 0;
   for (const [cat, w] of Object.entries(scores)) {
-    if (allowed && !allowed.has(cat)) continue;
+    if ((allowed && !allowed.has(cat)) || UNLABELED_CATEGORY_IDS.has(cat)) continue;
     total += w;
     if (w > bestW) { best = cat; bestW = w; }
   }
@@ -269,7 +289,7 @@ export const predict = (model, { note, walletId, amount } = {}, { validCategoryI
     if (!row) continue;
     let tokenBest = null, tokenBestW = 0;
     for (const [cat, w] of Object.entries(row)) {
-      if (allowed && !allowed.has(cat)) continue;
+      if ((allowed && !allowed.has(cat)) || UNLABELED_CATEGORY_IDS.has(cat)) continue;
       scores[cat] = roundMoney((scores[cat] || 0) + w);
       if (w > tokenBestW) { tokenBest = cat; tokenBestW = w; }
     }
@@ -288,7 +308,7 @@ export const predict = (model, { note, walletId, amount } = {}, { validCategoryI
 
   // Nothing in the note is known — fall back to context.
   const ctx = {};
-  const add = (row) => { for (const [cat, w] of Object.entries(row || {})) { if (allowed && !allowed.has(cat)) continue; ctx[cat] = roundMoney((ctx[cat] || 0) + w); } };
+  const add = (row) => { for (const [cat, w] of Object.entries(row || {})) { if ((allowed && !allowed.has(cat)) || UNLABELED_CATEGORY_IDS.has(cat)) continue; ctx[cat] = roundMoney((ctx[cat] || 0) + w); } };
   if (walletId) add(m.wallets[walletId]);
   const b = amountBucket(amount);
   if (b) add(m.buckets[b]);
@@ -314,7 +334,7 @@ export const buildFromHistory = (expenses, { todayKey = localDateKey(), validCat
   const model = emptyModel();
   const tokens = {}, wallets = {}, buckets = {};
   for (const e of expenses || []) {
-    if (!e || e.deleted_at || !e.categoryId) continue;
+    if (!e || e.deleted_at || !e.categoryId || UNLABELED_CATEGORY_IDS.has(e.categoryId)) continue;
     if (allowed && !allowed.has(e.categoryId)) continue;
     const age = e.date ? Math.max(0, daysBetween(e.date, todayKey)) : 0;
     if (age > MAX_DECAY_DAYS) continue;
