@@ -19,14 +19,28 @@ note-based categorizer behind it (`src/autoCategory.js` on top of
 
 | Pattern | Source | Where |
 |---|---|---|
-| Inset grouped list: label left, value right, hairline separators | Apple HIG "Lists and tables", iOS Settings / Wallet | Pay from · Date · With rows |
+| Inset grouped list: label left, value right, hairline separators | [Apple HIG, Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables), iOS Settings | Date · With · Fixed cost rows |
+| Compact date picker: one button showing the value in the accent colour, a calendar on tap | [Apple HIG, Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers) ("Use a compact date picker when space is constrained") | Date row: `Sat, 12 Dec`, today by default |
+| Single choice between a few options side by side, one always selected | [Material 3 segmented button](https://developer.android.com/develop/ui/compose/components/segmented-button) (2–5 options; chips beyond that) | Pay from tiles (wrap past 4), Split / I paid for them / They paid |
+| Switch for an on/off property of the item | Apple HIG "Toggles", iOS Settings rows | Fixed cost |
+| Attachment cell: label + count, add sources, thumbnails with remove | [SAP Fiori attachment form cell](https://experience.sap.com/fiori-design-android/?p=1304), iOS Mail | Receipt row |
 | Bottom sheet for a secondary choice, grabber + title + Done, dismiss on backdrop or Esc | Apple HIG "Sheets", Material 3 "Bottom sheets" | Category sheet, With sheet |
-| Segmented control for 2–4 mutually exclusive modes | Apple HIG "Segmented controls" | Expense / Income / Transfer, Split / I paid for them / They paid |
-| Filter chips for on/off options | Material 3 "Chips" | Fixed cost, Untracked |
 | Assist chips for the likely answers | Material 3 "Chips" | Category candidates when it asks |
 | Primary action pinned to the bottom, carrying the amount | Apple Pay / Google Pay confirm buttons | `Add Expense · ₹300` |
 | Smart defaults, then progressive disclosure | Nielsen Norman "Progressive disclosure" | wallet from history, date = today, With = just you |
 | One field does search-or-create | iOS Contacts / Messages "To:" field | friend picker |
+
+Why the choices sit where they do:
+
+- **Untracked is a Pay from tile**, not a separate switch. It answers the same
+  question ("paid from where?") and excludes the wallets, so it belongs in the
+  same single-choice group, dashed so it reads as "not a wallet". The History
+  edit sheet already offered it this way.
+- **Fixed cost is a switch row**, because it is a property of the expense (it
+  files under Fixed), not a way of paying.
+- **Receipts are always available.** Without Cloudinary a compressed copy is
+  kept on the device (`receiptUpload` local mode). Camera, Photos and File are
+  visible buttons, not a menu hidden behind one button.
 
 Visual rules: same palette and fonts as the rest of NOMAD (`--font-h`, `--font-b`,
 `--font-m`, expense `#E07A5F`, income `#6BAA75`, split `var(--acc)`); every tint
@@ -47,13 +61,21 @@ and the per-surface copies were removed).
 │  ✎  Swiggy dinner                    ✕   │  note: the next field after amount
 │  [⚡ Food & Drinks ▾]  auto from "swiggy" │  category, derived from the note
 ├──────────────────────────────────────────┤
-│  Pay from   [UPI Lite] [Bank] [Cash] …   │  grouped rows card
-│  ───────────────────────────────────────  │
-│  Date       [Today] [Yesterday] [📅 …]   │
-│  ───────────────────────────────────────  │
-│  With       👥 Just you · split or lend ›│
+│  PAY FROM                                │  card of tiles
+│  [UPI Lite] [ Bank ] [ Cash ] [Untracked]│  icon over name, one row
 ├──────────────────────────────────────────┤
-│  (Fixed cost) (Untracked) (Receipt)      │  filter chips
+│  Date                     [📅 Sat, 12 Dec]│  grouped rows card
+│  ───────────────────────────────────────  │
+│  With                       👥 Just you ›│
+│  ───────────────────────────────────────  │
+│  Split bill            🧾 By category ›│  items per category (sheet)
+│  ───────────────────────────────────────  │
+│  Fixed cost                        (  o) │  switch
+│  Rent, bills, recharge                   │
+├──────────────────────────────────────────┤
+│  Receipt       [Camera] [Photos] [File]  │  attachment row
+│  [img ✕] [img ✕]                         │  thumbnails once added
+│  2 of 5 attached       [Read receipt]    │  reads a PDF / e-receipt
 │                                          │
 │  ┌────────────────────────────────────┐  │
 │  │        Add Expense · ₹300          │  │  pinned
@@ -181,3 +203,39 @@ through `addE`, so all of them teach the model.
   lock, correction, ask → Other.
 * e2e `17-people-search.spec.js`: the friend picker in the With sheet.
 * e2e `35-tag-a-person.spec.js`: lent, they paid, delete cascade.
+
+## Split bill by category, and the receipt reader
+
+Both came back after the AI removal, rebuilt to run entirely on the phone.
+
+**Split bill** (the row between With and Fixed cost, expense only, hidden for
+"They paid") opens a sheet of items: a name, an amount and a category per item.
+An item's category comes from its name through `decideCategory` (shown with a
+lightning mark), or is picked by hand. Whatever the items don't cover (tax,
+delivery, anything not listed) saves as one "Rest of the bill" row in the form's
+own category, so the rows always add up to the amount. Items that add up to more
+than the amount are refused, at the sheet and again at save. Saving writes one
+expense per row, sharing one `groupId`, so History shows them as one "Split
+purchase" card and deleting it takes them all; the receipt goes on the first row.
+People tagged in With get their IOUs against the same `groupId`. The arithmetic
+is `splitBillRows` in `src/receiptScan.js` (largest-remainder in paisa, FX
+converted to INR before splitting).
+
+**Read receipt** (under the receipt thumbnails) reads the attached receipts on
+the phone and fills the amount (the grand total, else the largest amount), the
+note (the merchant) when empty, the date (never a future one), and the items,
+which open in the Split bill sheet to be checked. A PDF or e-receipt is read
+from its text with pdfjs. A photo is read by tesseract.js (WebAssembly OCR) in
+a worker; its worker, core and English data are served from the app's own
+`/ocr/` path (`ocrAssets` in `vite.config.js` copies them out of
+node_modules), loaded only on the first photo read, and the language data is
+cached in IndexedDB after that. Nothing is sent anywhere. The button shows
+`Reading… N%` while it works. The English model has no ₹ glyph: `cleanOcrText`
+strips the usual look-alikes glued to an amount, but a ₹ read as "2" can't be
+told from a digit, which is why the form says to check before saving. The CSP
+carries `'wasm-unsafe-eval'` in `script-src` for this and nothing else.
+
+Guarded by `src/__tests__/receiptScan.test.js` and
+`e2e/37-split-bill-and-receipt-reader.spec.js` (which also saves
+`log-split-bill.png`, `log-receipt-read.png` and `log-receipt-photo.png` to
+`e2e-screens/`), plus `src/__tests__/receiptOcr.test.js`.
