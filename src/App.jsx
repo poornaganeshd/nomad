@@ -10,7 +10,7 @@ import { NOTIFY_KINDS, getNotifications, pushNotifications, markAllRead, dismiss
 import { getNtfyConfig, saveNtfyConfig, isNtfyConfigured, publishNtfy } from "./ntfy";
 import { isPushSupported, getCurrentSubscription, subscribeDevice, unsubscribeDevice, sendTestPush } from "./webpush";
 import { computeStreak, loadStreakStore, saveStreakStore, MILESTONES, FREEZE_CAP } from "./streak";
-import { getExchangeRate, saveCurrencyMeta, getCurrencyMeta, getRateMeta } from "./currencyConverter";
+import { getExchangeRate, saveCurrencyMeta, getCurrencyMeta, getRateMeta, isFresh } from "./currencyConverter";
 import { hapticForToast, hapticLight, hapticMedium, hapticSelection, hapticsEnabled, setHapticsEnabled } from "./haptics";
 import ReceiptPicker from "./ReceiptPicker";
 import { getCredentials, isLocalMode } from "./credentials";
@@ -1462,7 +1462,7 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
             </div>
             <VoiceAdd compact accent={tc} onParsed={handleVoice} />
           </div>
-          {isFXcur && <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ fontFamily: "var(--font-h)", fontSize: 10.5, color: "var(--muted)", fontWeight: 600 }}>1 {fxCur} = ₹{fxRate.toFixed(2)}{fxDate ? ` · as of ${fxDate}` : ""}</span>{parseAmount(amt) > 0 && <span style={{ fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, color: tc }}>≈ {fmt(inrAmt)}</span>}</div>}
+          {isFXcur && <div style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between" }}><span style={{ fontFamily: "var(--font-h)", fontSize: 10.5, color: "var(--muted)", fontWeight: 600 }}>1 {fxCur} = ₹{fxRate >= 10 ? fxRate.toFixed(2) : fxRate >= 1 ? fxRate.toFixed(3) : fxRate.toPrecision(3)}{fxDate ? ` · as of ${fxDate}` : ""}{fxDate && !isFresh(fxDate, date) ? " · may be out of date" : ""}</span>{parseAmount(amt) > 0 && <span style={{ fontFamily: "var(--font-h)", fontSize: 14, fontWeight: 800, color: tc }}>≈ {fmt(inrAmt)}</span>}</div>}
           {fxFetching && fxCur !== "INR" && <div style={{ marginTop: 6, fontSize: 10.5, color: "var(--muted)", fontFamily: "var(--font-h)", fontWeight: 600 }}>Fetching rate…</div>}
         </div>
 
