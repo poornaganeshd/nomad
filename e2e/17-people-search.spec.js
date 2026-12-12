@@ -170,6 +170,19 @@ test("new IOU: the name field is a ranked typeahead and a tap fills it", async (
   await expect(name).toHaveValue("Dharun");
 });
 
+test("new IOU: every person is offered as soon as the form opens", async ({ page }) => {
+  await gotoLocal(page, { splits: peopleSplits() });
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "IOU · Splits", exact: true }).click();
+  await page.getByRole("button", { name: /New IOU/ }).click();
+
+  // No typing, no Settled up list: every name is a chip, settled people included.
+  for (const p of PEOPLE) await expect(page.getByRole("button", { name: `Use ${p}`, exact: true })).toHaveCount(1);
+  await expect(page.getByText(/keep typing to narrow it down/)).toHaveCount(0);
+  // The roster scrolls inside itself, so the Add button stays reachable.
+  await expect(page.getByRole("button", { name: "Add IOU", exact: true })).toBeVisible();
+});
+
 // The morph card is the only element carrying a transform-origin, and its header
 // is the only place "Someone new" appears (the kicker above it renders as
 // "New IOU" — uppercased in CSS — which would also match the wallet's button).

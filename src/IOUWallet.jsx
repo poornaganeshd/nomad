@@ -477,16 +477,15 @@ function AddForm({ fixedName, categories = [], uid, onAdd, onError = () => {}, o
     {!fixedName && (() => {
       const q = nm.trim();
       const matches = rankPeople(q, suggestions, { limit: 0 });
-      // The morph card is a fixed height with its own inner scroll, so an
-      // 8-chip block on open pushes the amount field and Add button below the
-      // fold. Show the 4 most recent until the user actually searches; the
-      // "+N more" line doubles as the prompt to start typing.
-      const shown = matches.slice(0, q ? 8 : 4);
-      const more = matches.length - shown.length;
+      // EVERY person is offered, most recent first, the moment the form opens:
+      // capping it at 4 left everyone else behind "keep typing" (or behind the
+      // wallet's Settled up list), so you had to remember a name to reuse it.
+      // The chip block scrolls inside itself so a long roster can't push the
+      // amount field and Add button below the morph card's fold.
+      const shown = matches;
       if (!suggestions.length) return null;
       return <div style={{ marginBottom: 11 }}>
-        {shown.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>{shown.map(({ name: p }) => { const [pre, mid, post] = highlightParts(p, q); const on = sameName(p, q); const pc = avatarColor(p); return <button key={p} onClick={() => sNm(p)} aria-label={`Use ${p}`} style={{ border: "none", borderRadius: 11, boxShadow: on ? NEU_INSET : NEU_SM, background: SURF, color: on ? "var(--text)" : "var(--ts)", fontFamily: "var(--font-h)", fontWeight: 700, fontSize: 11.5, padding: "7px 12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0, transition: "box-shadow .15s" }}><span style={{ width: 16, height: 16, borderRadius: 6, background: pc, color: ink(pc), display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 8.5, fontWeight: 800, flexShrink: 0 }}>{initials(p)}</span><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{pre}<b style={{ color: accent, fontWeight: 800 }}>{mid}</b>{post}</span></button>; })}</div>}
-        {more > 0 && <div style={{ fontSize: 10.5, color: "var(--muted)", fontWeight: 600, marginTop: 6 }}>+{more} more — keep typing to narrow it down.</div>}
+        {shown.length > 0 && <div data-testid="iou-people" style={{ display: "flex", flexWrap: "wrap", gap: 7, maxHeight: 132, overflowY: "auto", padding: 4, margin: -4 }}>{shown.map(({ name: p }) => { const [pre, mid, post] = highlightParts(p, q); const on = sameName(p, q); const pc = avatarColor(p); return <button key={p} onClick={() => sNm(p)} aria-label={`Use ${p}`} style={{ border: "none", borderRadius: 11, boxShadow: on ? NEU_INSET : NEU_SM, background: SURF, color: on ? "var(--text)" : "var(--ts)", fontFamily: "var(--font-h)", fontWeight: 700, fontSize: 11.5, padding: "7px 12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%", minWidth: 0, transition: "box-shadow .15s" }}><span style={{ width: 16, height: 16, borderRadius: 6, background: pc, color: ink(pc), display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 8.5, fontWeight: 800, flexShrink: 0 }}>{initials(p)}</span><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{pre}<b style={{ color: accent, fontWeight: 800 }}>{mid}</b>{post}</span></button>; })}</div>}
         {!!q && matches.length === 0 && <div style={{ fontSize: 10.5, color: "var(--muted)", fontWeight: 600 }}>No one matches — “{q.slice(0, 24)}” will be added as someone new.</div>}
       </div>;
     })()}
