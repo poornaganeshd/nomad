@@ -92,12 +92,13 @@ const cardInfoOf = (name, personMap, catMap, fmt) => {
 // arrived here as `closes: true` and set off fireworks over giving up on ₹300.
 const celebrates = opts => opts.closes !== false && !opts.forgiveRemainder;
 
-export default function IOUWallet({ splits = [], settlements = [], categories = [], wallets = [], events = [], expenses = [], fmt = n => "₹" + n, uid = () => Math.random().toString(36).slice(2), isUpiLite = () => false, SettleModal = null, onAdd = () => {}, onSettle = () => {}, onSettleNet = () => {}, onSettleEventNet = () => {}, onSkip = () => {}, onUnskip = () => {}, onDelete = () => {}, onRenamePerson = () => {}, onError = () => {}, focusPerson = null, onFocusHandled = () => {} }) {
+export default function IOUWallet({ splits = [], settlements = [], categories = [], wallets = [], events = [], expenses = [], fmt = n => "₹" + n, uid = () => Math.random().toString(36).slice(2), isUpiLite = () => false, SettleModal = null, onAdd = () => {}, onSettle = () => {}, onSettleNet = () => {}, onSettleEventNet = () => {}, onSkip = () => {}, onUnskip = () => {}, onDelete = () => {}, onEdit = () => true, onRenamePerson = () => {}, onError = () => {}, focusPerson = null, onFocusHandled = () => {} }) {
   const [view, sView] = useState("home");        // home | person
   const [cur, sCur] = useState(null);            // current person name
   const [settleTgt, sSettleTgt] = useState(null);// single split → SettleModal
   const [netSheet, sNetSheet] = useState(null);  // person name → whole-person net sheet
   const [delId, sDelId] = useState(null);
+  const [editTgt, sEditTgt] = useState(null); // IOU being edited
   const [adding, sAdding] = useState(false);     // person-detail add toggle
   const [seg, sSeg] = useState("personal");      // person-detail pill: personal | events
   const [netBk, sNetBk] = useState(false);       // home Net tile → breakdown sheet
@@ -225,6 +226,7 @@ export default function IOUWallet({ splits = [], settlements = [], categories = 
   const sheets = <>
     {SettleModal && settleTgt && <SettleModal split={settleTgt} remaining={remOf(settleTgt)} wallets={wallets} onConfirm={(wid, amount, date, opts = {}) => { const r = onSettle(settleTgt.id, wid, amount, date, opts); if (r === false) return false; sSettleTgt(null); if (celebrates(opts)) sBurst(b => b + 1); return true; }} onClose={() => sSettleTgt(null)} />}
     {netSheet && <NetSheet desc={netSheet} wallets={wallets} fmt={fmt} isUpiLite={isUpiLite} onConfirm={(wid, amt, opts = {}) => { const r = netSheet.all ? settleAllWith(netSheet.name, netSheet.groups, wid, amt, opts) : netSheet.eventId ? onSettleEventNet(netSheet.eventId, netSheet.name, wid, amt, opts) : onSettleNet(netSheet.name, wid, amt, null, opts); if (r !== false && celebrates(opts)) sBurst(b => b + 1); return r; }} onClose={() => sNetSheet(null)} />}
+    {editTgt && <EditIouSheet split={editTgt} paid={roundMoney((editTgt.amount || 0) - remOf(editTgt))} fromExpense={!!editTgt.groupId && expenses.some(e => !e.deleted_at && (e.id === editTgt.groupId || e.groupId === editTgt.groupId))} fmt={fmt} onSave={patch => onEdit(editTgt.id, patch)} onClose={() => sEditTgt(null)} />}
     {burst > 0 && <Confetti key={burst} onDone={endBurst} />}
   </>;
 
@@ -310,7 +312,9 @@ export default function IOUWallet({ splits = [], settlements = [], categories = 
             <div style={{ width: 1, background: "var(--border)" }} />
             <button onClick={() => onSkip(s.id)} style={actS(AMBER, 1)}><SkipForward size={14} weight="bold" /> Skip</button>
             <div style={{ width: 1, background: "var(--border)" }} />
-            <button onClick={() => sDelId(s.id)} style={{ ...actS(CORAL, 0), flex: "0 0 46px" }}><Trash size={15} weight="bold" /></button>
+            <button onClick={() => sEditTgt(s)} aria-label="Edit IOU" title="Edit" style={{ ...actS(VIOLET, 0), flex: "0 0 46px" }}><PencilSimple size={15} weight="bold" /></button>
+            <div style={{ width: 1, background: "var(--border)" }} />
+            <button onClick={() => sDelId(s.id)} aria-label="Delete IOU" style={{ ...actS(CORAL, 0), flex: "0 0 46px" }}><Trash size={15} weight="bold" /></button>
           </div>}
           {skip && delId !== s.id && <div style={{ display: "flex", borderTop: "1px solid var(--border)" }}>
             <button onClick={() => onUnskip(s.id)} style={actS(MINT, 1)}><ArrowCounterClockwise size={14} weight="bold" /> Restore</button>
@@ -631,6 +635,47 @@ function NetSheet({ desc, wallets, fmt, isUpiLite, onConfirm, onClose }) {
           {/* A zeroed amount is inert until the write-off is explicitly ticked —
               a tap that wipes a debt must never be one keystroke away. */}
           <button disabled={zeroed && !forgive} onClick={ev => { if (ev.currentTarget.disabled) return; if (bigOver && !armed) { sArmed(true); return; } ev.currentTarget.disabled = true; const ok = onConfirm(effWid, writeOffAll ? "0" : (partial || over ? amt : ""), { forgiveRemainder: (partial || zeroed) && forgive, closes: !partial || forgive, expectCash: n < 0 ? -confirmAmt : confirmAmt }); if (ok !== false) onClose(); else { sArmed(false); ev.currentTarget.disabled = false; } }} style={{ flex: 2, padding: 13, border: "none", borderRadius: 14, boxShadow: NEU_SM, background: zeroed && !forgive ? SURF : bigOver && armed ? AMBER : writeOffAll ? AMBER : accent, color: zeroed && !forgive ? "var(--muted)" : ink(bigOver && armed || writeOffAll ? AMBER : accent), fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 800, cursor: zeroed && !forgive ? "not-allowed" : "pointer" }}>{zeroed && !forgive ? "Enter an amount, or tick write-off" : writeOffAll ? `Write off ${fmt(absNet)} & close` : bigOver && armed ? `Tap again — ${fmt(extra)} extra is intentional` : `${pos ? "Collect" : "Pay"} ${fmt(confirmAmt)}${partial && forgive ? " & close" : " & settle"}`}</button>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+// Edit a logged IOU: amount, what it was for, its date, and which way it
+// goes. An IOU that a shared expense created keeps its amount and direction
+// (those come from the expense; change them by editing the expense in
+// Events), and the amount can never drop below what has already been paid.
+function EditIouSheet({ split: s, paid = 0, fromExpense = false, fmt, onSave, onClose }) {
+  useLockBodyScroll();
+  const [amt, sAmt] = useState(String(s.amount ?? ""));
+  const [note, sNote] = useState(s.note || "");
+  const [date, sDate] = useState(s.date || (s.createdAt ? String(s.createdAt).slice(0, 10) : localDateKey()));
+  const [dir, sDir] = useState(s.direction === "owed" ? "owed" : "owe");
+  const n = parseAmount(amt);
+  const lockDir = fromExpense || paid > 0.005;
+  const issue = fromExpense ? "" : !(n > 0) ? "Enter an amount above zero" : n < paid - 0.005 ? `${fmt(paid)} is already paid — the amount can't go below that` : "";
+  const accent = dir === "owe" ? CORAL : MINT;
+  const lab = { fontSize: 10, fontFamily: "var(--font-h)", color: "var(--muted)", fontWeight: 700, letterSpacing: ".5px", marginBottom: 7, textTransform: "uppercase" };
+  const save = () => { if (issue) return; const patch = { note: note.trim(), date }; if (!fromExpense) patch.amount = roundMoney(n); if (!lockDir) patch.direction = dir; if (onSave(patch) !== false) onClose(); };
+  return <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(20,18,30,.5)", zIndex: 200, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+    <div role="dialog" aria-label="Edit IOU" onClick={e => e.stopPropagation()} style={{ background: SURF, borderRadius: "24px 24px 0 0", width: "100%", maxWidth: 430, boxShadow: NEU_RAISED, overflow: "hidden", textAlign: "left" }}>
+      <div style={{ background: accent, color: ink(accent), padding: "16px 20px" }}>
+        <div style={{ fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 17 }}>Edit IOU · {s.name}</div>
+        <div style={{ fontSize: 11.5, fontWeight: 600, opacity: .82, marginTop: 2 }}>{fromExpense ? "From a shared expense — edit that expense in Events to change the amount." : paid > 0.005 ? `${fmt(paid)} already paid on this one.` : "Fix the amount, the note, the date or the direction."}</div>
+      </div>
+      <div style={{ padding: 20 }}>
+        <div style={lab}>Amount</div>
+        <input type="number" inputMode="decimal" aria-label="IOU amount" value={amt} disabled={fromExpense} onChange={e => sAmt(e.target.value)} style={{ ...inpN, fontFamily: "var(--font-h)", fontWeight: 800, fontSize: 18, opacity: fromExpense ? 0.6 : 1 }} />
+        {issue && <div style={{ fontSize: 10.5, fontFamily: "var(--font-h)", fontWeight: 700, color: CORAL, margin: "-6px 0 10px" }}>{issue}</div>}
+        <div style={lab}>Direction</div>
+        <div style={{ display: "flex", gap: 9, marginBottom: 14 }}>{[["owe", `You owe ${s.name}`, CORAL], ["owed", `${s.name} owes you`, MINT]].map(([d, l, c]) => { const on = dir === d; return <button key={d} disabled={lockDir && !on} onClick={() => !lockDir && sDir(d)} aria-pressed={on} style={{ flex: 1, padding: "11px 6px", borderRadius: 14, border: "none", boxShadow: on ? NEU_INSET : NEU_SM, background: on ? tint(c, "30") : SURF, color: on ? "var(--text)" : "var(--muted)", fontFamily: "var(--font-h)", fontSize: 11.5, fontWeight: 700, cursor: lockDir ? "default" : "pointer", opacity: lockDir && !on ? 0.4 : 1 }}>{l}</button>; })}</div>
+        <div style={lab}>Note</div>
+        <input value={note} aria-label="IOU note" onChange={e => sNote(e.target.value.slice(0, 500))} placeholder="What it was for" style={inpN} />
+        <div style={lab}>Date</div>
+        <input type="date" aria-label="IOU date" value={date} max={localDateKey()} onChange={e => sDate(e.target.value)} style={inpN} />
+        <div style={{ display: "flex", gap: 11, marginTop: 4 }}>
+          <button onClick={onClose} style={{ flex: 1, padding: 13, border: "none", borderRadius: 14, background: SURF, boxShadow: NEU_SM, color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Cancel</button>
+          <button disabled={!!issue} onClick={save} style={{ flex: 2, padding: 13, border: "none", borderRadius: 14, boxShadow: NEU_SM, background: issue ? SURF : accent, color: issue ? "var(--muted)" : ink(accent), fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 800, cursor: issue ? "not-allowed" : "pointer" }}>Save changes</button>
         </div>
       </div>
     </div>
