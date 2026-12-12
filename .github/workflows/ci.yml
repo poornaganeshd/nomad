@@ -54,3 +54,13 @@ jobs:
 
       - name: Run e2e tests
         run: npm run test:e2e
+
+      # Phone-size screenshots of the Log screen (e2e/36-log-screen-layout.spec.js),
+      # so a layout change can be looked at from the PR.
+      - name: Upload Log screen screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-screen-screenshots
+          path: e2e-screens/
+          if-no-files-found: ignore

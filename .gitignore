@@ -27,3 +27,4 @@ playwright-report/
 *.sln
 *.sw?
 .aider*
+e2e-screens/

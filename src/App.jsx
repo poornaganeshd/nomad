@@ -1285,8 +1285,9 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
       const setSelW = isExp ? sW : sIW;
       const catList = isExp ? [...cats, ...(cats.some(c => c.id === "other") ? [] : DC.filter(c => c.id === "other"))] : isrc;
       const catOf = id => catList.find(c => c.id === id) || null;
-      const todayK = localDateKey(), ydayK = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return localDateKey(d); })();
-      const customDate = date !== todayK && date !== ydayK;
+      const todayK = localDateKey();
+      // "Sat, 12 Dec" — the year only when it isn't this one. Noon anchor dodges DST.
+      const dayLabel = k => { const [y, m, d] = String(k || todayK).split("-").map(Number); if (!y || !m || !d) return k; const dt = new Date(y, m - 1, d, 12); return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", ...(y !== new Date().getFullYear() ? { year: "numeric" } : {}) }); };
       const SPL = "var(--acc)", SPL_A = "#7B8CDE";
       const card = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 20, boxShadow: "0 1px 6px rgba(0,0,0,0.04)" };
       const rowS = { display: "flex", alignItems: "center", gap: 10, minHeight: 52, padding: "8px 14px", boxSizing: "border-box" };
@@ -1376,40 +1377,35 @@ function AddPage({ categories: cats, incomeSources: isrc, recurringCats: rCats, 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 200, overflowY: "auto" }}>{(fxSearch.trim() ? CURRENCIES.filter(c => { const qq = fxSearch.trim().toLowerCase(); return c.toLowerCase().includes(qq) || (CURRENCY_COUNTRIES[c] || "").toLowerCase().includes(qq); }) : CURRENCIES).map(c => { const on = fxCur === c; return <button key={c} onClick={() => { hapticSelection(); setFxCur(c); setFxExpanded(false); setFxSearch(""); }} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1, padding: "7px 11px", borderRadius: 12, border: `1.5px solid ${on ? tc : "var(--border)"}`, background: on ? alpha(tc, 0.14) : "var(--bg)", color: on ? tc : "var(--ts)", fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: on ? 800 : 600, cursor: "pointer" }}>{c}{CURRENCY_COUNTRIES[c] && <span style={{ fontSize: 8.5, opacity: 0.6, fontWeight: 500, maxWidth: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{CURRENCY_COUNTRIES[c]}</span>}</button>; })}</div>
         </div>}
 
-        {/* GROUPED ROWS — label left, value right, 52px each */}
-        <div style={{ ...card, marginBottom: 12, overflow: "hidden" }}>
-          {!theyPaid && <div style={rowS}>
-            <span style={rowLbl}>{isExp ? "Pay from" : "Into"}</span>
-            {isExp && untracked ? <span style={{ flex: 1, fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.4, textAlign: "left" }}><span style={{ color: "var(--warn)", fontWeight: 800, fontFamily: "var(--font-h)" }}>Untracked cash.</span> Counts as spending, but no wallet balance changes.</span>
-              : <div role="radiogroup" aria-label={isExp ? "Pay from" : "Receive into"} style={{ display: "flex", gap: 6, overflowX: "auto", flex: 1, minWidth: 0, scrollbarWidth: "none", padding: "2px 0" }}>{walletsList.map(w => { const on = selW === w.id; return <button key={w.id} role="radio" aria-checked={on} onClick={() => setSelW(w.id)} style={{ ...pill(on, w.color), flex: walletsList.length <= 3 ? 1 : "0 0 auto", padding: "0 10px" }}><DI2 id={w.id} accent={w.neon || w.color} size={14} />{w.name}</button>; })}</div>}
-          </div>}
-          {!theyPaid && hair}
+        {/* PAY FROM — the wallet tiles from before, a size smaller. Untracked is the last tile: it is an answer to "paid from where?", not a separate switch. */}
+        {!theyPaid && (() => { const tiles = walletsList.length + (isExp ? 1 : 0); const cols = tiles <= 4 ? tiles : tiles <= 6 ? 3 : 4; const tile = (on, col) => ({ minWidth: 0, padding: "8px 4px 7px", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3, border: `1.5px solid ${on ? col : "var(--border)"}`, background: on ? alpha(col, 0.1) : "var(--bg)", cursor: "pointer", boxSizing: "border-box" }); const tName = (on, col) => ({ fontSize: 11.5, fontFamily: "var(--font-h)", fontWeight: on ? 800 : 600, color: on ? col : "var(--ts)", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }); const tDesc = { fontSize: 9, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.1, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }; return <div style={{ ...card, padding: "12px 12px 12px", marginBottom: 12, textAlign: "left" }}>
+          <div style={{ ...microLabel("var(--muted)"), marginBottom: 9, paddingLeft: 2 }}>{isExp ? "Pay from" : "Receive into"}</div>
+          <div role="radiogroup" aria-label={isExp ? "Pay from" : "Receive into"} style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 7 }}>{walletsList.map(w => { const on = selW === w.id && !(isExp && untracked); return <button key={w.id} role="radio" aria-checked={on} onClick={() => { if (isExp && untracked) sUntracked(false); setSelW(w.id); }} style={tile(on, w.color)}><DI2 id={w.id} accent={w.neon || w.color} size={17} /><span style={tName(on, w.color)}>{w.name}</span>{w.desc && <span style={tDesc}>{w.desc}</span>}</button>; })}{isExp && <button onClick={() => sUntracked(u => !u)} aria-pressed={untracked} title="Spent from loose cash you don't track in a wallet — counts as spending, moves no balance" style={{ ...tile(untracked, "var(--warn)"), borderStyle: untracked ? "solid" : "dashed" }}><HandCoins size={17} weight={untracked ? "fill" : "regular"} color={untracked ? "var(--warn)" : "var(--muted)"} /><span style={tName(untracked, "var(--warn)")}>Untracked</span><span style={tDesc}>loose cash</span></button>}</div>
+          {isExp && untracked && <div style={{ marginTop: 9, paddingLeft: 2, fontSize: 11.5, color: "var(--muted)", fontFamily: "var(--font-b)", lineHeight: 1.4 }}><span style={{ color: "var(--warn)", fontWeight: 800, fontFamily: "var(--font-h)" }}>Untracked cash.</span> Counts as spending, but no wallet balance changes.</div>}
+        </div>; })()}
+
+        {/* DETAILS — grouped rows, label left and value right (iOS Settings / HIG forms). Date is one compact control: today until you tap it. */}
+        <div style={{ ...card, marginBottom: 12, overflow: "hidden", textAlign: "left" }}>
           <div style={rowS}>
-            <span style={rowLbl}>Date</span>
-            <div style={{ display: "flex", gap: 6, flex: 1, minWidth: 0 }}>
-              <button onClick={() => sDate(todayK)} aria-pressed={date === todayK} style={{ ...pill(date === todayK, tc), flex: 1, padding: "0 8px" }}>Today</button>
-              <button onClick={() => sDate(ydayK)} aria-pressed={date === ydayK} style={{ ...pill(date === ydayK, tc), flex: 1, padding: "0 8px" }}>Yesterday</button>
-              <input type="date" value={date} max={todayK} onChange={e => sDate(e.target.value || todayK)} aria-label="Pick another date" style={{ ...pill(customDate, tc), flex: 1.2, minWidth: 0, padding: "0 8px", fontSize: 12, outline: "none", WebkitAppearance: "none", appearance: "none" }} />
-            </div>
+            <span style={{ ...rowLbl, flex: 1, width: "auto" }}>Date</span>
+            <label style={{ ...pill(true, tc), position: "relative", overflow: "hidden", gap: 7, padding: "0 13px", cursor: "pointer" }}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>{dayLabel(date)}<input type="date" value={date} max={todayK} onChange={e => sDate(e.target.value || todayK)} onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* the native tap still opens it */ } }} aria-label="Date" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, border: "none", padding: 0, margin: 0, cursor: "pointer" }} /></label>
           </div>
           {isExp && <>{hair}<button onClick={() => sSheet("with")} style={{ ...rowS, width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}>
             <span style={rowLbl}>With</span>
-            <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 7 }}>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 7 }}>
               <Users size={16} weight={withSel.length ? "fill" : "regular"} color={withSel.length ? SPL : "var(--muted)"} style={{ flexShrink: 0 }} />
-              <span style={{ ...clip, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: withSel.length ? 800 : 600, color: withSel.length ? SPL : "var(--muted)" }}>{withSummary || "Just you · split or lend"}</span>
+              <span style={{ ...clip, fontFamily: "var(--font-h)", fontSize: 12.5, fontWeight: withSel.length ? 800 : 600, color: withSel.length ? SPL : "var(--muted)" }}>{withSummary || "Just you"}</span>
             </span>
             <CaretRight size={14} weight="bold" color="var(--muted)" />
           </button></>}
+          {isExp && !theyPaid && <>{hair}<button onClick={() => sFixed(f => !f)} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={{ ...rowS, width: "100%", border: "none", background: "transparent", cursor: "pointer", textAlign: "left" }}>
+            <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}><span style={{ fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Fixed cost</span><span style={{ fontSize: 11, fontFamily: "var(--font-b)", color: "var(--muted)" }}>Rent, bills, recharge</span></span>
+            <span aria-hidden="true" style={{ width: 42, height: 26, borderRadius: 13, background: fixed ? "var(--acc2)" : "var(--border)", position: "relative", flexShrink: 0, transition: "background .15s" }}><span style={{ position: "absolute", top: 3, left: fixed ? 19 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,0.25)", transition: "left .15s" }} /></span>
+          </button></>}
         </div>
 
-        {/* OPTIONS — small toggle chips, not full-width rows */}
-        {!theyPaid && (isExp || cloudinaryEnabled) && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 8, marginBottom: 14 }}>
-          {isExp && <button onClick={() => sFixed(f => !f)} aria-pressed={fixed} title="Rent, bills, recharge — counts under Fixed" style={pill(fixed, "var(--acc2)")}><Lightning size={14} weight={fixed ? "fill" : "regular"} />Fixed cost</button>}
-          {/* Loose cash: real spending you didn't track to a wallet. It counts in every spend total, budget and category share, and moves no balance, so it can't overdraw anything. */}
-          {isExp && <button onClick={() => sUntracked(u => !u)} aria-pressed={untracked} title="Spent from loose cash you don't track in a wallet — counts as spending, moves no balance" style={pill(untracked, "var(--warn)")}><HandCoins size={14} weight={untracked ? "fill" : "regular"} />Untracked</button>}
-          {cloudinaryEnabled && <ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} />}
-        </div>}
-
+        {/* RECEIPT — always here, with or without Cloudinary (a local copy is kept without it) */}
+        {!theyPaid && <div style={{ ...card, marginBottom: 14, overflow: "hidden" }}><ReceiptPicker ref={receiptPickerRef} cloudinaryEnabled={cloudinaryEnabled} /></div>}
         {/* SAVE — stays in reach above the tab bar */}
         <div style={{ position: "sticky", bottom: "calc(88px + env(safe-area-inset-bottom, 0px))", zIndex: 5 }}>
           <button onClick={submit} disabled={submitting} style={{ width: "100%", padding: "15px", border: "none", borderRadius: 16, background: submitting ? alpha(theyPaid ? SPL_A : tc, 0.6) : theyPaid ? SPL : tc, color: "#fff", fontSize: 15, fontFamily: "var(--font-h)", fontWeight: 800, letterSpacing: ".3px", cursor: submitting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: `0 8px 22px ${alpha(theyPaid ? SPL_A : tc, 0.4)}` }}>
