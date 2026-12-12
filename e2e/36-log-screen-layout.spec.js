@@ -7,6 +7,9 @@ import { funded, dismissBanner } from "./helpers.js";
 // screenshot under e2e-screens/ (uploaded by CI) so the layout can be seen.
 
 const SHOTS = "e2e-screens";
+// The config's "Desktop Chrome" device overrides its 390 × 844 viewport, so set
+// the phone size here: this spec is about what fits on a phone.
+test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
 const today = () => new Date().toISOString().slice(0, 10);
 const known = [{ id: "sp-arun", name: "Arun", amount: 50, direction: "owed", settled: true, date: today(), createdAt: new Date().toISOString() }];
 // 1×1 PNG, enough for a thumbnail.
@@ -52,7 +55,6 @@ test("the Log screen fits a phone: wallet tiles, one date control, save in reach
   expect(save.y + save.height).toBeLessThanOrEqual(844);
 
   await page.screenshot({ path: `${SHOTS}/log-expense.png` });
-  await page.screenshot({ path: `${SHOTS}/log-expense-full.png`, fullPage: true });
 
   await fixed.click();
   await expect(fixed).toHaveAttribute("aria-pressed", "true");
@@ -73,7 +75,8 @@ test("receipts attach without Cloudinary, from camera, photos or a file", async 
   await expect(page.getByText("Kept on this device", { exact: false })).toBeVisible();
   await page.getByLabel("Amount", { exact: true }).fill("120");
   await page.getByPlaceholder("Add a note…").fill("chemist");
-  await page.screenshot({ path: `${SHOTS}/log-receipts.png`, fullPage: true });
+  await page.getByRole("img", { name: "Receipt 2" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${SHOTS}/log-receipts.png` });
 
   await page.getByRole("button", { name: "Remove receipt 1" }).click();
   await expect(page.getByRole("img", { name: "Receipt 2" })).toHaveCount(0);
