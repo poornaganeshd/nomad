@@ -36,35 +36,15 @@ const cacheResponse = async (request, response) => {
   return response;
 };
 
-// ── Web Push ────────────────────────────────────────────────────────────────
-// The server (send-reports cron / /api/push test) sends a JSON payload:
-// { title, body, tag, url }. Render it as a system notification — this is what
-// puts NOMAD reminders in the phone's notification shade with the app closed.
+// ── Push: retired ──────────────────────────────────────────────────────────
+// NOMAD keeps every alert inside the app's notification centre; nothing goes to
+// the phone's notification tray. If a push still reaches a device that
+// subscribed before that change, drop the subscription instead of showing it.
 self.addEventListener('push', (event) => {
-  let data = {};
-  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
-  const title = data.title || 'NOMAD';
-  event.waitUntil(self.registration.showNotification(title, {
-    body: data.body || '',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
-    tag: data.tag || 'nomad-reminder',
-    renotify: !!data.tag,
-    data: { url: data.url || '/' },
-  }));
-});
-
-// Tap → focus an open NOMAD tab if there is one, else open a fresh one.
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ('focus' in client) return client.focus();
-      }
-      return self.clients.openWindow(url);
-    })
+    self.registration.pushManager.getSubscription()
+      .then((sub) => (sub ? sub.unsubscribe() : null))
+      .catch(() => null)
   );
 });
 

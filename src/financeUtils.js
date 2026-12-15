@@ -1130,3 +1130,19 @@ export const sameIouPlan = (liveSplits, plan) => {
   const b = (plan || []).map(key).sort();
   return a.length === b.length && a.every((k, i) => k === b[i]);
 };
+
+// Can this wallet pay `amount`? The Add form greys out a wallet that can't,
+// using the same two numbers addE refuses on, so a wallet you can tap is a
+// wallet the save will accept: its balance (as of the expense's date when the
+// entry is backdated) and, for UPI Lite, what is left of its daily and monthly
+// spend limits (`limitLeft`; null for any other wallet). Returns null when it
+// can pay, or { reason: "balance" | "limit", left } when it can't. No amount
+// yet (empty, 0, not a number) means nothing is greyed out.
+export function walletShortfall(amount, { balance = 0, limitLeft = null } = {}) {
+  const need = roundMoney(Number(amount) || 0);
+  if (!(need > 0)) return null;
+  const bal = roundMoney(Number(balance) || 0);
+  if (bal < need) return { reason: "balance", left: bal };
+  if (limitLeft != null && roundMoney(limitLeft) < need) return { reason: "limit", left: Math.max(0, roundMoney(limitLeft)) };
+  return null;
+}
