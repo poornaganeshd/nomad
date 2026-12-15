@@ -1907,7 +1907,9 @@ const FoodScreen = ({ day, update, config, onComplete, streak }) => {
     const mwL = effectiveMorningWater(day);
     const foodLog = migrateFreeFoodLog(day.freeFoodLog);
 
-    const prevComplete = useRef(false);
+    // Starts at what the day already holds, so opening a day that is already
+    // complete raises no toast: it is for the moment you complete it.
+    const prevComplete = useRef(!!day.morningWater);
     useEffect(() => {
         const complete = !!day.morningWater;
         if (complete && !prevComplete.current) onComplete('food');
@@ -2193,7 +2195,8 @@ const SkinScreen = ({ day, update, config, onComplete }) => {
     const amLabel = `Morning routine · ${routine.am.length} step${routine.am.length !== 1 ? 's' : ''}`;
     const pmLabel = `Evening routine · ${routine.pm.length} step${routine.pm.length !== 1 ? 's' : ''}`;
 
-    const prevComplete = useRef(false);
+    // Starts at what the day already holds (see FoodScreen).
+    const prevComplete = useRef(!!(day.amSkinDone && day.pmSkinDone));
     useEffect(() => {
         const complete = day.amSkinDone && day.pmSkinDone;
         if (complete && !prevComplete.current) onComplete('skin');

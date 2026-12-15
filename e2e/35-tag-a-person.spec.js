@@ -28,10 +28,9 @@ test("sending someone money: the expense and their IOU are saved together, linke
   await gotoLocal(page, { ...funded(1000) });
   const sheet = await logWith(page, { amount: "10", note: "sent to jayasoorya", mode: "I paid for them", person: "Jayasoorya" });
   await expect(sheet.getByText("Jayasoorya will owe you ₹10")).toBeVisible();
-  await sheet.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByText("Lent to Jayasoorya")).toBeVisible();
-
-  await page.getByRole("button", { name: /^Add Expense/ }).click();
+  // One tap: Done saves the expense and the IOU together.
+  await expect(sheet.getByTestId("with-done")).toHaveText("Done · save with 1 IOU");
+  await sheet.getByTestId("with-done").click();
   await expect(page.getByText("IOU added · Jayasoorya owes you ₹10")).toBeVisible();
 
   // The local backup is written on a short debounce.
@@ -52,11 +51,9 @@ test("they paid for you: an IOU you owe, and no expense or wallet change", async
   await gotoLocal(page, { ...funded(1000), splits: known });
   const sheet = await logWith(page, { amount: "200", note: "dinner", mode: "They paid", person: "Arun" });
   await expect(sheet.getByText("You'll owe Arun ₹200. Nothing leaves your wallets now.")).toBeVisible();
-  await sheet.getByRole("button", { name: "Done", exact: true }).click();
-
-  // Nothing is spent from a wallet, so the form says what it will save.
-  await expect(page.getByText("Pay from")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Add IOU/ }).click();
+  // Nothing leaves a wallet, so Done saves the IOU straight away.
+  await expect(sheet.getByTestId("with-done")).toHaveText("Done · save IOU");
+  await sheet.getByTestId("with-done").click();
   await expect(page.getByText("IOU added · you owe Arun ₹200")).toBeVisible();
 
   await expect.poll(async () => (await readBackup(page)).splits?.some((s) => s.name === "Arun" && !s.settled)).toBe(true);
@@ -69,8 +66,7 @@ test("they paid for you: an IOU you owe, and no expense or wallet change", async
 test("deleting the tagged expense takes its IOU with it", async ({ page }) => {
   await gotoLocal(page, { ...funded(1000) });
   const sheet = await logWith(page, { amount: "90", note: "movie", mode: "Split", person: "Zoya" });
-  await sheet.getByRole("button", { name: "Done", exact: true }).click();
-  await page.getByRole("button", { name: /^Add Expense/ }).click();
+  await sheet.getByTestId("with-done").click();
   await expect.poll(async () => (await readBackup(page)).splits?.filter((s) => s.name === "Zoya").length ?? 0).toBe(1);
 
   await dismissBanner(page);

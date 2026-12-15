@@ -128,11 +128,9 @@ test("split picker: chosen people drive the share preview and the saved IOUs", a
   await search.press("Enter");
 
   await expect(page.getByText("₹300 ÷ 3 (you + 2) → each ₹100 · 2 IOUs on save")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Done", exact: true }).click();
-  // The form's With row now sums the split up in one line.
-  await expect(page.getByText("Split with Arun & Rakesh · ₹100 each")).toBeVisible();
-
-  await page.getByRole("button", { name: /^Add Expense/ }).click();
+  // With an amount in, Done saves the expense and both IOUs in one tap.
+  await expect(page.getByTestId("with-done")).toHaveText("Done · save with 2 IOUs");
+  await page.getByTestId("with-done").click();
   await expect.poll(async () => {
     const { splits = [] } = await readBackup(page);
     return splits.filter((s) => !s.settled && s.amount === 100).length;
