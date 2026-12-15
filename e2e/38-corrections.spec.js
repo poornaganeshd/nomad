@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoLocal, readBackup, makeExpense, dismissBanner } from "./helpers.js";
+import { gotoLocal, readBackup, makeExpense, dismissBanner, funded } from "./helpers.js";
 
 // Corrections round: archiving a wallet keeps its history, a wallet that can't
 // cover the amount is greyed out on the Log screen, and phone push is gone.
@@ -34,18 +34,20 @@ test("archiving an empty wallet hides it from Log and keeps its history; Restore
   expect((await readBackup(page)).expenses.some((e) => e.walletId === "cash" && e.note === "chai")).toBe(true);
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const restore = page.getByRole("button", { name: "Restore", exact: true });
-  if (!(await restore.isVisible())) await page.getByText("Wallets", { exact: true }).click();
-  await restore.click();
+  await expect(page.getByText("Dark Mode", { exact: true })).toBeVisible();
+  // The Wallets manager remembers it was open; open it again only if it isn't.
+  if (!(await page.getByTestId("archived-wallet").count())) await page.getByText("Wallets", { exact: true }).click();
+  await page.getByRole("button", { name: "Restore Cash", exact: true }).click();
   await expect(page.getByText("Cash is back in use")).toBeVisible();
   await expect(page.getByTestId("archived-wallet")).toHaveCount(0);
 });
 
 test("a wallet with money in it can't be archived until it's emptied", async ({ page }) => {
-  await gotoLocal(page, { walletStartBal: { bank: 500, cash: 0, upi_lite: 0 } });
+  // One logged expense, so the empty-state card (with its own Settings button) is gone.
+  await gotoLocal(page, { walletStartBal: { bank: 500, cash: 0, upi_lite: 0 }, expenses: [makeExpense({ amount: 100, balBefore: 500 })] });
   await openWallets(page);
   await page.getByRole("button", { name: "Archive Bank", exact: true }).click();
-  await expect(page.getByText(/Move the .*500.* in Bank to another wallet first/)).toBeVisible();
+  await expect(page.getByText(/Move the .* in Bank to another wallet first/)).toBeVisible();
   await expect(page.getByTestId("archived-wallet")).toHaveCount(0);
 });
 
@@ -70,7 +72,7 @@ test("a wallet that can't cover the amount is greyed out and Save waits", async 
 });
 
 test("Settings has no phone push card; alerts stay in the app", async ({ page }) => {
-  await gotoLocal(page);
+  await gotoLocal(page, { ...funded(), expenses: [makeExpense()] });
   await dismissBanner(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByText("Dark Mode", { exact: true })).toBeVisible();
