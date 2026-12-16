@@ -21,11 +21,11 @@ test("paying an IOU greys out a wallet that can't cover it and starts on one tha
   await gotoLocal(page, { splits: [arun()], walletStartBal: BAL });
   await openRecord(page);
 
-  const lite = page.getByRole("radio", { name: /UPI Lite/ });
+  const lite = page.getByRole("button", { name: /UPI Lite/ });
   await expect(lite).toBeDisabled();
   await expect(lite).toContainText("left");
-  await expect(lite).toHaveAttribute("aria-checked", "false");
-  await expect(page.getByRole("radio", { name: /Bank/ })).toHaveAttribute("aria-checked", "true");
+  await expect(lite).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Bank", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("wallet-short")).toHaveCount(0);
 
   await page.getByRole("button", { name: /^Paid/ }).click();
@@ -43,7 +43,7 @@ test("when no wallet covers an IOU payment, the sheet says so and Paid waits", a
 
   // Paying part of it from a wallet that has it clears the gate.
   await page.locator('input[type="number"]').last().fill("1000");
-  await page.getByRole("radio", { name: /Bank/ }).click();
+  await page.getByRole("button", { name: "Bank", exact: true }).click();
   await expect(page.getByTestId("wallet-short")).toHaveCount(0);
   await expect(paid).toBeEnabled();
 });

@@ -37,8 +37,8 @@ test("an edit that would overdraw the wallet is refused and keeps the sheet open
   // Bank STARTED at 1000 and this 200 is already spent, so the live balance is
   // 800 and the most this row can grow to is 1000.
   await page.locator("input[type='number']").first().fill("1100");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText(/Not enough in Bank/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await expect(page.getByTestId("wallet-short")).toContainText("Not enough in Bank");
   await expect(page.getByText("Edit expense", { exact: true })).toBeVisible(); // still open
   expect((await readBackup(page)).expenses[0].amount).toBe(200);
 
