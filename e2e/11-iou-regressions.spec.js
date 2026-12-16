@@ -109,7 +109,7 @@ test("Settle everything validates the COMBINED payout atomically (no overdraft)"
   // The combined ₹160 is more than any wallet holds, so the sheet blocks it up
   // front: Bank is greyed out and the pay button waits.
   await expect(page.getByTestId("wallet-short")).toContainText("No wallet covers this amount");
-  await expect(page.getByRole("button", { name: "Bank", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Bank/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: /Pay .*& settle/ })).toBeDisabled();
   const b = await readBackup(page);
   expect(b.settlements?.length ?? 0).toBe(0);
