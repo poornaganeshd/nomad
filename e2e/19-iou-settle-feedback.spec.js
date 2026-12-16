@@ -128,9 +128,11 @@ test("a refused settle keeps the sheet open with the entered amount intact", asy
   await page.getByRole("button", { name: /Open Rakesh/ }).click();
   await page.getByRole("button", { name: "Record", exact: true }).click();
 
-  await page.getByRole("button", { name: /^Paid/ }).click();
+  // No wallet holds ₹300, so the sheet says so and Paid waits (the handler
+  // still refuses as the last line); nothing the user typed is lost.
+  await expect(page.getByRole("button", { name: /^Paid/ })).toBeDisabled();
 
-  await expect(page.getByText(/Not enough/)).toBeVisible();
+  await expect(page.getByTestId("wallet-short")).toContainText("Not enough");
   await expect(page.getByText("PAY FROM")).toBeVisible();
   await expect(amountField(page)).toHaveValue("300");
   expect((await readBackup(page)).settlements ?? []).toHaveLength(0);

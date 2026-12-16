@@ -52,9 +52,9 @@ test("an event expense edit cannot overdraw the wallet", async ({ page }) => {
   await gotoLocal(page, s);
   await openEdit(page);
   await page.locator('input[value="1000"]').fill("90000");
-  await page.getByRole("button", { name: /Save/ }).last().click();
+  await expect(page.getByRole("button", { name: /Save/ }).last()).toBeDisabled();
 
-  await expect(page.getByText(/Not enough in Bank/)).toBeVisible();
+  await expect(page.getByTestId("wallet-short")).toContainText("Not enough in Bank");
   expect((await readBackup(page)).expenses[0].amount).toBe(1000);
 });
 

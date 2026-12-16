@@ -4,6 +4,9 @@ import { parseAmount } from "./txParsers";
 import { rankPeople, highlightParts, peopleFromSplits, sameName } from "./peopleSearch";
 import { tint } from "./tint";
 import { useLockBodyScroll } from "./scrollLock";
+import { walletShortfall } from "./financeUtils";
+import { pickCoveringWallet, shortfallTag, shortfallTitle, shortTileDim } from "./walletGate";
+import WalletShortNote from "./WalletShortNote";
 import { CaretLeft, CaretRight, CheckCircle, ArrowUp, ArrowDown, Plus, Trash, SkipForward, CurrencyInr, Wallet, X, ArrowCounterClockwise, PencilSimple } from "@phosphor-icons/react";
 
 // ── 1:1 IOU "card wallet" — NEUMORPHIC / pastel re-skin ─────────────────────
@@ -92,7 +95,7 @@ const cardInfoOf = (name, personMap, catMap, fmt) => {
 // arrived here as `closes: true` and set off fireworks over giving up on ₹300.
 const celebrates = opts => opts.closes !== false && !opts.forgiveRemainder;
 
-export default function IOUWallet({ splits = [], settlements = [], categories = [], wallets = [], events = [], expenses = [], fmt = n => "₹" + n, uid = () => Math.random().toString(36).slice(2), isUpiLite = () => false, SettleModal = null, onAdd = () => {}, onSettle = () => {}, onSettleNet = () => {}, onSettleEventNet = () => {}, onSkip = () => {}, onUnskip = () => {}, onDelete = () => {}, onEdit = () => true, onRenamePerson = () => {}, onError = () => {}, focusPerson = null, onFocusHandled = () => {} }) {
+export default function IOUWallet({ splits = [], settlements = [], categories = [], wallets = [], events = [], expenses = [], fmt = n => "₹" + n, uid = () => Math.random().toString(36).slice(2), isUpiLite = () => false, walletRoom = null, SettleModal = null, onAdd = () => {}, onSettle = () => {}, onSettleNet = () => {}, onSettleEventNet = () => {}, onSkip = () => {}, onUnskip = () => {}, onDelete = () => {}, onEdit = () => true, onRenamePerson = () => {}, onError = () => {}, focusPerson = null, onFocusHandled = () => {} }) {
   const [view, sView] = useState("home");        // home | person
   const [cur, sCur] = useState(null);            // current person name
   const [settleTgt, sSettleTgt] = useState(null);// single split → SettleModal
@@ -224,8 +227,8 @@ export default function IOUWallet({ splits = [], settlements = [], categories = 
   // rule and BOTH sheets go through it — see its comment for why a write-off is
   // closed but never celebrated.
   const sheets = <>
-    {SettleModal && settleTgt && <SettleModal split={settleTgt} remaining={remOf(settleTgt)} wallets={wallets} onConfirm={(wid, amount, date, opts = {}) => { const r = onSettle(settleTgt.id, wid, amount, date, opts); if (r === false) return false; sSettleTgt(null); if (celebrates(opts)) sBurst(b => b + 1); return true; }} onClose={() => sSettleTgt(null)} />}
-    {netSheet && <NetSheet desc={netSheet} wallets={wallets} fmt={fmt} isUpiLite={isUpiLite} onConfirm={(wid, amt, opts = {}) => { const r = netSheet.all ? settleAllWith(netSheet.name, netSheet.groups, wid, amt, opts) : netSheet.eventId ? onSettleEventNet(netSheet.eventId, netSheet.name, wid, amt, opts) : onSettleNet(netSheet.name, wid, amt, null, opts); if (r !== false && celebrates(opts)) sBurst(b => b + 1); return r; }} onClose={() => sNetSheet(null)} />}
+    {SettleModal && settleTgt && <SettleModal split={settleTgt} remaining={remOf(settleTgt)} wallets={wallets} walletRoom={walletRoom} onConfirm={(wid, amount, date, opts = {}) => { const r = onSettle(settleTgt.id, wid, amount, date, opts); if (r === false) return false; sSettleTgt(null); if (celebrates(opts)) sBurst(b => b + 1); return true; }} onClose={() => sSettleTgt(null)} />}
+    {netSheet && <NetSheet desc={netSheet} wallets={wallets} fmt={fmt} isUpiLite={isUpiLite} walletRoom={walletRoom} onConfirm={(wid, amt, opts = {}) => { const r = netSheet.all ? settleAllWith(netSheet.name, netSheet.groups, wid, amt, opts) : netSheet.eventId ? onSettleEventNet(netSheet.eventId, netSheet.name, wid, amt, opts) : onSettleNet(netSheet.name, wid, amt, null, opts); if (r !== false && celebrates(opts)) sBurst(b => b + 1); return r; }} onClose={() => sNetSheet(null)} />}
     {editTgt && <EditIouSheet split={editTgt} paid={roundMoney((editTgt.amount || 0) - remOf(editTgt))} fromExpense={!!editTgt.groupId && expenses.some(e => !e.deleted_at && (e.id === editTgt.groupId || e.groupId === editTgt.groupId))} fmt={fmt} onSave={patch => onEdit(editTgt.id, patch)} onClose={() => sEditTgt(null)} />}
     {burst > 0 && <Confetti key={burst} onDone={endBurst} />}
   </>;
@@ -562,7 +565,7 @@ function NetBreakdown({ rows = [], net = 0, owedTot = 0, oweTot = 0, fmt, onOpen
 // Whole-person net settle sheet (neumorphic) → routes to App's settleNet, which
 // nets owe/owed and validates wallet funds against the net only. Empty amount =
 // settle the full net; a smaller amount = partial (settleNet handles the math).
-function NetSheet({ desc, wallets, fmt, isUpiLite, onConfirm, onClose }) {
+function NetSheet({ desc, wallets, fmt, isUpiLite, walletRoom = null, onConfirm, onClose }) {
   useLockBodyScroll();
   const name = desc?.name; const n = roundMoney(desc?.net || 0); const absNet = Math.abs(n); const pos = n > 0.5;
   const [wid, sWid] = useState(defaultSettleWalletId(pos ? "owed" : "owe", wallets, isUpiLite));
@@ -599,7 +602,16 @@ function NetSheet({ desc, wallets, fmt, isUpiLite, onConfirm, onClose }) {
   const opts = blockUpiLite ? wallets.filter(w => !isUpiLite(w)) : wallets;
   // Derived, not synced: the option list narrows as the amount is typed, and a
   // wallet that just left the list must not stay silently selected underneath.
-  const effWid = opts.some(w => w.id === wid) ? wid : (opts[0]?.id ?? wid);
+  const [touched, sTouched] = useState(false);
+  // LOW BALANCE (walletGate.js): when you are the one paying, a wallet that
+  // can't cover what the button will move is greyed out, the sheet starts on
+  // one that can, and Pay stays disabled while a short wallet is selected.
+  // Collecting and writing off move nothing out of a wallet, so neither is gated.
+  const outAmt = n < -0.005 && !zeroed && walletRoom ? roundMoney(partial || over ? roundMoney(entered) : absNet) : 0;
+  const shortOf = id => outAmt > 0 ? walletShortfall(outAmt, walletRoom(id)) : null;
+  const listed = opts.some(w => w.id === wid) ? wid : (opts[0]?.id ?? wid);
+  const effWid = touched ? listed : pickCoveringWallet(listed, opts, shortOf);
+  const selShort = shortOf(effWid);
   // The exact figure printed on the confirm button — and, signed by the net's
   // direction, the cash the handler is then held to. The sheet and the handler
   // derive the IOU set independently; passing this across is what lets the
@@ -628,12 +640,13 @@ function NetSheet({ desc, wallets, fmt, isUpiLite, onConfirm, onClose }) {
         {/* No wallet to pick when nothing moves — showing one invited the reading
             that a write-off debits an account. It does not: write-offs are
             non-cash and never touch a balance. */}
-        <div style={{ display: zeroed ? "none" : "flex", gap: 9, marginBottom: 18 }}>{opts.map(w => { const on = effWid === w.id; return <button key={w.id} onClick={() => sWid(w.id)} style={{ flex: 1, padding: "11px 5px", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, cursor: "pointer", border: "none", boxShadow: on ? NEU_INSET : NEU_SM, background: on ? tint(w.color, "30") : SURF, transition: "box-shadow .15s, background .15s" }}><span style={{ width: 14, height: 14, borderRadius: 5, background: w.color }} /><span style={{ fontSize: 9.5, fontFamily: "var(--font-h)", fontWeight: 700, color: on ? "var(--text)" : "var(--muted)" }}>{w.name}</span></button>; })}</div>
+        <div style={{ display: zeroed ? "none" : "flex", gap: 9, marginBottom: 18 }}>{opts.map(w => { const on = effWid === w.id; const sh = shortOf(w.id); return <button key={w.id} aria-pressed={on} disabled={!!sh && !on} aria-disabled={!!sh} title={shortfallTitle(w.name, sh, fmt)} onClick={() => { if (sh) return; sTouched(true); sWid(w.id); }} style={{ flex: 1, padding: "11px 5px", borderRadius: 14, display: "flex", flexDirection: "column", alignItems: "center", gap: 5, cursor: "pointer", border: "none", boxShadow: on ? NEU_INSET : NEU_SM, background: on ? tint(sh ? "var(--danger)" : w.color, "30") : SURF, transition: "box-shadow .15s, background .15s", ...shortTileDim(sh, on) }}><span style={{ width: 14, height: 14, borderRadius: 5, background: w.color }} /><span style={{ fontSize: 9.5, fontFamily: "var(--font-h)", fontWeight: 700, color: sh ? "var(--danger)" : on ? "var(--text)" : "var(--muted)" }}>{w.name}</span>{sh && <span style={{ fontSize: 8.5, fontFamily: "var(--font-h)", fontWeight: 700, color: "var(--danger)", fontVariantNumeric: "tabular-nums" }}>{shortfallTag(sh, fmt)}</span>}</button>; })}</div>
+        {!zeroed && <WalletShortNote name={opts.find(w => w.id === effWid)?.name} short={selShort} none={!!selShort && opts.every(w => shortOf(w.id))} noneHint="No wallet covers this amount, so pay part of it now or move money into a wallet first." fmt={fmt} style={{ marginTop: -10, marginBottom: 16 }} />}
         <div style={{ display: "flex", gap: 11 }}>
           <button onClick={onClose} style={{ flex: 1, padding: 13, border: "none", borderRadius: 14, background: SURF, boxShadow: NEU_SM, color: "var(--muted)", fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Cancel</button>
           {/* A zeroed amount is inert until the write-off is explicitly ticked —
               a tap that wipes a debt must never be one keystroke away. */}
-          <button disabled={zeroed && !forgive} onClick={ev => { if (ev.currentTarget.disabled) return; if (bigOver && !armed) { sArmed(true); return; } ev.currentTarget.disabled = true; const ok = onConfirm(effWid, writeOffAll ? "0" : (partial || over ? amt : ""), { forgiveRemainder: (partial || zeroed) && forgive, closes: !partial || forgive, expectCash: n < 0 ? -confirmAmt : confirmAmt }); if (ok !== false) onClose(); else { sArmed(false); ev.currentTarget.disabled = false; } }} style={{ flex: 2, padding: 13, border: "none", borderRadius: 14, boxShadow: NEU_SM, background: zeroed && !forgive ? SURF : bigOver && armed ? AMBER : writeOffAll ? AMBER : accent, color: zeroed && !forgive ? "var(--muted)" : ink(bigOver && armed || writeOffAll ? AMBER : accent), fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 800, cursor: zeroed && !forgive ? "not-allowed" : "pointer" }}>{zeroed && !forgive ? "Enter an amount, or tick write-off" : writeOffAll ? `Write off ${fmt(absNet)} & close` : bigOver && armed ? `Tap again — ${fmt(extra)} extra is intentional` : `${pos ? "Collect" : "Pay"} ${fmt(confirmAmt)}${partial && forgive ? " & close" : " & settle"}`}</button>
+          <button disabled={(zeroed && !forgive) || !!selShort} onClick={ev => { if (ev.currentTarget.disabled || selShort) return; if (bigOver && !armed) { sArmed(true); return; } ev.currentTarget.disabled = true; const ok = onConfirm(effWid, writeOffAll ? "0" : (partial || over ? amt : ""), { forgiveRemainder: (partial || zeroed) && forgive, closes: !partial || forgive, expectCash: n < 0 ? -confirmAmt : confirmAmt }); if (ok !== false) onClose(); else { sArmed(false); ev.currentTarget.disabled = false; } }} style={{ flex: 2, padding: 13, border: "none", borderRadius: 14, boxShadow: NEU_SM, background: zeroed && !forgive ? SURF : bigOver && armed ? AMBER : writeOffAll ? AMBER : accent, color: zeroed && !forgive ? "var(--muted)" : ink(bigOver && armed || writeOffAll ? AMBER : accent), fontFamily: "var(--font-h)", fontSize: 13, fontWeight: 800, cursor: (zeroed && !forgive) || selShort ? "not-allowed" : "pointer", opacity: selShort ? 0.45 : 1 }}>{zeroed && !forgive ? "Enter an amount, or tick write-off" : writeOffAll ? `Write off ${fmt(absNet)} & close` : bigOver && armed ? `Tap again — ${fmt(extra)} extra is intentional` : `${pos ? "Collect" : "Pay"} ${fmt(confirmAmt)}${partial && forgive ? " & close" : " & settle"}`}</button>
         </div>
       </div>
     </div>
